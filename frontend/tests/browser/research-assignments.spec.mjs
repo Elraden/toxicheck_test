@@ -134,5 +134,6 @@ test('participant chooses product and E-codes on starting a new task',async({pag
  await page.getByRole('textbox',{name:'Проверяемые E-добавки'}).fill('E216');
  await expect(start).toBeEnabled();
  await start.click();
- expect(state.starts[0]).toMatchObject({assignment_id:'task1',title:'Хлеб ржаной',exclusion_codes:['E216']});
+ await expect.poll(()=>state.starts[0]).toMatchObject({assignment_id:'task1',title:'Хлеб ржаной',exclusion_codes:['E216']});
+ await expect(page.getByRole('heading',{name:'Шаг 1 из 4 · Самостоятельная проверка'})).toBeVisible();
 });
