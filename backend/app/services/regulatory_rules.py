@@ -35,9 +35,9 @@ def jurisdiction(rule: IngredientRuleOut) -> str:
 def comparable_permission(rule: IngredientRuleOut) -> bool:
     return (
         rule.conditions.get("regulatory_status") in {"PERMITTED", "PERMITTED_WITH_CONDITIONS"}
-        and rule.conditions.get("evaluation") != "reference_only"
+        and rule.conditions.get("scope") == "use_as_food_additive"
         and rule.assessment_severity == "neutral"
-        and rule.conditions.get("verification_status") == "verified"
+        and rule.conditions.get("verification_status") == "verified_primary"
     )
 
 
@@ -47,8 +47,8 @@ def assess_comparison(rules: list[IngredientRuleOut]) -> list[IngredientRuleOut]
     Only verified, comparable general permissions and restrictions create a
     conflict. Category-specific or unverified rules need separate review.
     """
-    primary = [r for r in rules if jurisdiction(r) == "EAEU"]
-    permitted = any(comparable_permission(r) for r in primary)
+    primary = [r for r in rules if jurisdiction(r) in {"EAEU", "RU"}]
+    permitted = any(comparable_permission(r) and jurisdiction(r) == "EAEU" for r in primary)
     prohibited = any(r.assessment_severity == "forbidden" for r in primary)
     result = []
     for rule in rules:
@@ -60,11 +60,12 @@ def assess_comparison(rules: list[IngredientRuleOut]) -> list[IngredientRuleOut]
         conditions["jurisdiction_assessment_severity"] = rule.assessment_severity
         conflict = (
             permitted and not prohibited
-            and conditions.get("verification_status") == "verified"
+            and conditions.get("verification_status") == "verified_primary"
             and conditions.get("regulatory_status") in {"BANNED", "NOT_AUTHORIZED"}
+            and conditions.get("scope") == "use_as_food_additive"
             and conditions.get("evaluation") != "reference_only"
             and rule.assessment_severity == "forbidden"
-            and any(comparable_permission(p) and p.conditions.get("scope") == conditions.get("scope")
+            and any(comparable_permission(p) and jurisdiction(p) == "EAEU" and p.conditions.get("scope") == conditions.get("scope")
                     for p in primary)
         )
         if conflict:
