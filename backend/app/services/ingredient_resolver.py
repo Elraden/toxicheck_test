@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.ingredients import IngredientRuleOut, MatchedIngredientOut, ResolveIngredientsResponse
 from app.services.normalization import normalize_e_code, normalize_text, split_ingredients_text
-from app.services.regulatory_rules import assess_rule
+from app.services.regulatory_rules import assess_comparison, assess_rule
 
 
 class IngredientResolver:
@@ -49,7 +49,7 @@ class IngredientResolver:
 
     @staticmethod
     def assess_rules(rules: list[IngredientRuleOut], matched_by: str) -> list[IngredientRuleOut]:
-        assessed = [assess_rule(rule, matched_by=matched_by) for rule in rules]
+        assessed = assess_comparison([assess_rule(rule, matched_by=matched_by) for rule in rules])
         return sorted(assessed, key=lambda r: {"forbidden": 3, "avoid": 2, "attention": 1}.get(
             r.assessment_severity, 0), reverse=True)
 
