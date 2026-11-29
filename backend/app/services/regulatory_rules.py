@@ -68,7 +68,7 @@ def comparable_prohibition(rule: IngredientRuleOut) -> bool:
 def assess_comparison(
     rules: list[IngredientRuleOut], *, matched_by: str
 ) -> list[IngredientRuleOut]:
-    """Compare confirmed additive permissions; EAEU owns the display verdict."""
+    """Compare confirmed additive permissions without changing legacy local verdicts."""
     def applicable(rule: IngredientRuleOut) -> bool:
         return verified(rule) and not (
             matched_by == "similarity" and rule.conditions.get("match_policy") == "exact_only"
@@ -78,7 +78,10 @@ def assess_comparison(
         r for r in rules if jurisdiction(r) == "EAEU" and applicable(r)
     ]
     permitted = any(comparable_permission(r) for r in primary)
-    prohibited = any(r.assessment_severity == "forbidden" for r in primary)
+    prohibited = any(
+        r.assessment_severity == "forbidden"
+        for r in rules if jurisdiction(r) in {"", "RU", "EAEU"}
+    )
     general_prohibition = any(comparable_prohibition(r) for r in primary)
     result = []
     for rule in rules:
@@ -91,11 +94,10 @@ def assess_comparison(
         conditions["resolved_jurisdiction"] = region or None
         severity = "unknown"
         note = rule.assessment_note
-        if region == "EAEU" and applicable(rule):
+        if region in {"", "RU", "EAEU"}:
+            # Preserve legacy local assessments until the primary-source audit is complete.
+            # Verification metadata remains unchanged; legacy severity is not legal proof.
             severity = rule.assessment_severity or "unknown"
-            # A reference that is not a confirmed permission is not a green verdict.
-            if severity == "neutral" and not comparable_permission(rule):
-                severity = "unknown"
         elif region == "EU" and applicable(rule):
             forward = permitted and not prohibited and comparable_prohibition(rule)
             reverse = general_prohibition and comparable_permission(rule)
