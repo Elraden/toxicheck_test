@@ -54,10 +54,12 @@ class RegulatoryComparisonTests(unittest.TestCase):
     def test_eaeu_only_permission(self):
         self.assertEqual(self.evaluate(rule("EAEU", "PERMITTED_WITH_CONDITIONS"))[0], "neutral")
 
-    def test_unverified_permission_is_unknown(self):
-        self.assertEqual(self.evaluate(
+    def test_unverified_legacy_permission_does_not_trigger_conflict(self):
+        level, assessed = self.evaluate(
             rule("EAEU", "PERMITTED_WITH_CONDITIONS", verification="extracted_not_verified"),
-            rule("EU", "BANNED"))[0], "unknown")
+            rule("EU", "BANNED"))
+        self.assertEqual(level, "neutral")
+        self.assertFalse(any(r.conditions.get("warning_reasons") for r in assessed))
 
     def test_unverified_foreign_ban_does_not_trigger_conflict(self):
         self.assertEqual(self.evaluate(rule("EAEU", "PERMITTED_WITH_CONDITIONS"),
@@ -75,13 +77,16 @@ class RegulatoryComparisonTests(unittest.TestCase):
         self.assertEqual(self.evaluate(rule(None, "PHASE_OUT",
                                            source_code="EEC_COUNCIL_84_2023"))[0], "attention")
 
-    def test_secondary_publication_does_not_establish_ban(self):
-        self.assertEqual(self.evaluate(rule("RU", "BANNED",
-                                           verification="verified_official_publication"))[0], "unknown")
+    def test_secondary_publication_retains_legacy_warning_and_metadata(self):
+        level, assessed = self.evaluate(rule("RU", "BANNED",
+                                           verification="verified_official_publication"))
+        self.assertEqual(level, "forbidden")
+        self.assertEqual(assessed[0].conditions["verification_status"],
+                         "verified_official_publication")
 
     def test_similarity_cannot_establish_exact_only_conflict(self):
         self.assertEqual(self.evaluate(rule("EAEU", "PERMITTED_WITH_CONDITIONS"),
-                                       rule("EU", "BANNED"), matched_by="similarity")[0], "unknown")
+                                       rule("EU", "BANNED"), matched_by="similarity")[0], "neutral")
 
     def test_no_rules(self):
         self.assertEqual(self.evaluate()[0], "unknown")
