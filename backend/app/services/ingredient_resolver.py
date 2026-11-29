@@ -49,7 +49,9 @@ class IngredientResolver:
 
     @staticmethod
     def assess_rules(rules: list[IngredientRuleOut], matched_by: str) -> list[IngredientRuleOut]:
-        assessed = assess_comparison([assess_rule(rule, matched_by=matched_by) for rule in rules])
+        assessed = assess_comparison(
+            [assess_rule(rule, matched_by=matched_by) for rule in rules], matched_by=matched_by
+        )
         return sorted(assessed, key=lambda r: {"forbidden": 3, "avoid": 2, "attention": 1}.get(
             r.assessment_severity, 0), reverse=True)
 
