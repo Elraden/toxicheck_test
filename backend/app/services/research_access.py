@@ -3,7 +3,7 @@ import hashlib
 from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import text
-from app.services.research_service import encoded
+from app.services.research_service import encoded, normalize_codes
 
 ACCESS_SQL = """EXISTS (
  SELECT 1 FROM research.invitations inv JOIN research.access_grants g ON g.invitation_id=inv.id
@@ -45,6 +45,25 @@ async def assignment_run(db, user_id, payload):
                               dict(id=e["study_id"]))).mappings().one()
     if not study["is_open"]:
         raise HTTPException(409,"Исследование закрыто для новых заданий.")
+    if assignment["case_id"] is None:
+        # Bind participant-selected conditions atomically before the timed run.
+        title=payload.title.strip()
+        if not title: raise HTTPException(422,"Введите название товара.")
+        codes=normalize_codes(payload.exclusion_codes)
+        if study["scenario"]=="comparison" and not codes:
+            raise HTTPException(422,"Выберите хотя бы одну E-добавку.")
+        selected=[dict(row) for row in (await db.execute(text("""
+            SELECT id::text AS ingredient_id,upper(e_code) AS e_code FROM catalog.ingredients
+            WHERE is_active AND upper(e_code)=ANY(CAST(:codes AS text[])) ORDER BY e_code
+        """),dict(codes=codes))).mappings()]
+        if len(selected)!=len(codes): raise HTTPException(422,"Неизвестная E-добавка.")
+        case_id=uuid4()
+        await db.execute(text("INSERT INTO research.cases(id,title) VALUES(:id,:title)"),dict(id=case_id,title=title))
+        await db.execute(text("UPDATE research.assignments SET case_id=:case WHERE id=:id"),dict(case=case_id,id=assignment["id"]))
+        await db.execute(text("UPDATE research.enrollments SET exclusions=CAST(:items AS jsonb) WHERE id=:id"),
+                         dict(items=encoded(selected),id=e["id"]))
+        assignment=dict(assignment,case_id=case_id)
+        e["exclusions"]=selected
     run_id = uuid4()  # Server-owned identity; assignment guarantees retry idempotence.
     await db.execute(text("""INSERT INTO research.runs
         (id,study_id,participant_id,case_id,scenario,protocol_version,instruction,consent_version,exclusions,stage,barcode_required)

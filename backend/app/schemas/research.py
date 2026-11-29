@@ -23,6 +23,7 @@ class RunInput(Payload):
     study_id: UUID
     assignment_id: UUID | None = None
     title: str = Field(min_length=1, max_length=200)
+    exclusion_codes: list[str] = Field(default_factory=list, max_length=100)
     consent: Literal[True]
 
 

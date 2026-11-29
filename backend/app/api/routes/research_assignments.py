@@ -19,7 +19,7 @@ class EnrollmentInput(Payload):
     id: UUID
     study_id: UUID
     participant_id: UUID | None = None
-    case_ids: list[UUID] = Field(min_length=1,max_length=50)
+    case_ids: list[UUID] = Field(default_factory=list,max_length=50)
     exclusion_codes: list[str] = Field(default_factory=list,max_length=100)
 
 class CaseInput(Payload):
@@ -67,14 +67,19 @@ async def create_enrollment(payload:EnrollmentInput,admin:Principal=Depends(admi
             old_cases=list((await db.scalars(text("SELECT case_id FROM research.assignments WHERE enrollment_id=:id ORDER BY position"),
                                             dict(id=payload.id))).all())
             codes=normalize_codes(payload.exclusion_codes)
-            if (old["study_id"]!=payload.study_id or old_cases!=payload.case_ids
+            # The new assignment has no case until the participant starts it.
+            same_cases = old_cases == payload.case_ids if payload.case_ids else len(old_cases)==1
+            if (old["study_id"]!=payload.study_id or not same_cases
                 or (payload.participant_id and old["participant_id"]!=payload.participant_id)
-                or sorted(x["e_code"] for x in old["exclusions"])!=codes):
+                or (payload.case_ids and sorted(x["e_code"] for x in old["exclusions"])!=codes)
+                or (not payload.case_ids and bool(codes))):
                 raise HTTPException(409,"Идентификатор назначения уже использован с другими условиями.")
             return dict(old)
         study=(await db.execute(text("SELECT * FROM research.studies WHERE id=:id FOR SHARE"),dict(id=payload.study_id))).mappings().first()
         if not study:
             raise HTTPException(404,"Исследование не найдено.")
+        if not payload.case_ids and payload.exclusion_codes:
+            raise HTTPException(422,"При свободном выборе E-добавки задаёт участник.")
         if len(set(payload.case_ids))!=len(payload.case_ids):
             raise HTTPException(422,"Одна этикетка не должна повторяться в наборе.")
         found=await db.scalar(text("SELECT count(*) FROM research.cases WHERE id=ANY(CAST(:ids AS uuid[]))"),dict(ids=payload.case_ids))
@@ -84,7 +89,7 @@ async def create_enrollment(payload:EnrollmentInput,admin:Principal=Depends(admi
         exclusions=[dict(r) for r in (await db.execute(text("""SELECT id::text AS ingredient_id,upper(e_code) AS e_code
             FROM catalog.ingredients WHERE is_active AND upper(e_code)=ANY(CAST(:codes AS text[])) ORDER BY e_code"""),
             dict(codes=codes))).mappings()]
-        if len(exclusions)!=len(codes) or (study["scenario"]=="comparison" and not codes):
+        if len(exclusions)!=len(codes) or (study["scenario"]=="comparison" and payload.case_ids and not codes):
             raise HTTPException(422,"Выберите существующие E-добавки; для сравнения нужна хотя бы одна.")
         participant=payload.participant_id
         if participant:
@@ -98,7 +103,7 @@ async def create_enrollment(payload:EnrollmentInput,admin:Principal=Depends(admi
             raise HTTPException(409,"Этот участник уже назначен на исследование. Откройте существующее назначение.")
         await db.execute(text("""INSERT INTO research.enrollments(id,participant_id,study_id,exclusions)
             VALUES(:id,:p,:s,CAST(:x AS jsonb))"""),dict(id=payload.id,p=participant,s=payload.study_id,x=encoded(exclusions)))
-        for position,case in enumerate(payload.case_ids,1):
+        for position,case in enumerate(payload.case_ids or [None],1):
             await db.execute(text("INSERT INTO research.assignments(id,enrollment_id,case_id,position) VALUES(:id,:e,:c,:p)"),
                              dict(id=uuid4(),e=payload.id,c=case,p=position))
         await ResearchService(db).audit(admin.user.id,"enrollment_created",details={"id":str(payload.id),"participant":str(participant)})
@@ -160,7 +165,7 @@ async def detail(id:UUID,user:Principal=Depends(guest_user),db:AsyncSession=Depe
     async with db.begin():
         e=await enrollment(db,id,user.user.id)
         e["tasks"]=[dict(r) for r in (await db.execute(text("""SELECT a.*,c.title,r.stage FROM research.assignments a
-            JOIN research.cases c ON c.id=a.case_id LEFT JOIN research.runs r ON r.id=a.run_id
+            LEFT JOIN research.cases c ON c.id=a.case_id LEFT JOIN research.runs r ON r.id=a.run_id
             WHERE a.enrollment_id=:id ORDER BY position"""),dict(id=id))).mappings()]
         e["rating"]=await db.scalar(text("SELECT score FROM research.satisfaction WHERE participant_id=:id"),dict(id=e["participant_id"]))
         e["rating_available"]=bool(e["tasks"]) and all(t["stage"] in ("completed","aborted") for t in e["tasks"]) and any(t["stage"]=="completed" for t in e["tasks"])
@@ -191,5 +196,5 @@ async def admin_detail(id:UUID,admin:Principal=Depends(require_admin),db:AsyncSe
         if not row:raise HTTPException(404,"Назначение не найдено.")
         return {"exclusions":row["exclusions"],"tasks":[dict(r) for r in (await db.execute(text("""
             SELECT a.id,a.position,a.run_id,c.title,r.stage FROM research.assignments a
-            JOIN research.cases c ON c.id=a.case_id LEFT JOIN research.runs r ON r.id=a.run_id
+            LEFT JOIN research.cases c ON c.id=a.case_id LEFT JOIN research.runs r ON r.id=a.run_id
             WHERE a.enrollment_id=:id ORDER BY position"""),dict(id=id))).mappings()]}

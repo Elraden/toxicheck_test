@@ -76,6 +76,33 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         return await self.client.post("/api/research/runs",json=dict(id=str(uuid4()),study_id=str(self.study),
             assignment_id=self.detail["tasks"][index]["id"],title="Client cannot change assigned label",consent=True))
 
+    async def test_participant_selects_product_and_codes_before_run(self):
+        enrollment_id=str(uuid4())
+        payload=dict(id=enrollment_id,study_id=str(self.study))
+        response=await self.client.post("/api/admin/research/enrollments",json=payload)
+        self.assertEqual(response.status_code,200,response.text)
+        participant_id=response.json()["participant_id"]
+        token=(await self.client.post("/api/admin/research/enrollments/"+enrollment_id+"/invitation",json={})).json()["token"]
+        self.assertEqual((await self.client.post("/api/research/invitations/exchange",json={"token":token})).status_code,200)
+        detail=(await self.client.get("/api/research/enrollments/"+enrollment_id)).json()
+        self.assertEqual(len(detail["tasks"]),1)
+        self.assertIsNone(detail["tasks"][0]["case_id"])
+        self.assertEqual(detail["exclusions"],[])
+        body=dict(id=str(uuid4()),study_id=str(self.study),assignment_id=detail["tasks"][0]["id"],consent=True)
+        url="/api/research/runs"
+        self.assertEqual((await self.client.post(url,json={**body,"title":"Bread","exclusion_codes":[]})).status_code,422)
+        self.assertEqual((await self.client.post(url,json={**body,"title":"Bread","exclusion_codes":["E999"]})).status_code,422)
+        response=await self.client.post(url,json={**body,"title":"Хлеб ржаной","exclusion_codes":["E216"]})
+        self.assertEqual(response.status_code,200,response.text)
+        run=response.json()
+        self.assertEqual(str(run["participant_id"]),str(participant_id))
+        self.assertEqual([item["e_code"] for item in run["exclusions"]],["E216"])
+        self.assertEqual(await self.conn.fetchval("SELECT title FROM research.cases WHERE id=$1",UUID(run["case_id"])),"Хлеб ржаной")
+        retry=await self.client.post(url,json={**body,"title":"Другое","exclusion_codes":[]})
+        self.assertEqual(retry.json()["id"],run["id"])
+        again=await self.client.post("/api/admin/research/enrollments",json=payload)
+        self.assertEqual(again.status_code,200,again.text)
+
     async def test_multi_device_identity_order_idempotence_and_revocation(self):
         self.assertEqual(len(self.detail["tasks"]),2)
         self.assertIsInstance(self.detail["participant_number"],int)

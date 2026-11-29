@@ -63,9 +63,12 @@ onBeforeUnmount(()=>{generation++;stop();clearInterval(ticker);});
 <template>
  <section class="research-card">
   <h2>Проверка штрихкода</h2>
-  <p>Ответы ручной проверки и OCR уже зафиксированы. Наведите камеру на штрихкод того же товара.</p>
+  <p>Ответы ручной проверки и OCR уже зафиксированы. При необходимости поверните телефон горизонтально и поместите штрихкод в рамку.</p>
   <p>На поиск кода отводится 30 секунд на попытку. Все повторы и ошибки сохраняются отдельно.</p>
-  <video ref="videoElement" v-show="scanning" autoplay muted playsinline style="width:100%;max-height:320px;object-fit:contain"></video>
+  <div v-show="scanning" class="barcode-camera">
+   <video ref="videoElement" autoplay muted playsinline></video>
+   <div class="barcode-guide" aria-hidden="true"></div>
+  </div>
   <p v-if="working">Время попытки: {{duration(now-started)}}</p>
   <button :disabled="working||blocked" class="research-primary" @click="start">Начать сканирование штрихкода</button>
   <button v-if="scanning" @click="finish('interrupted')">Остановить попытку</button>
@@ -80,3 +83,11 @@ onBeforeUnmount(()=>{generation++;stop();clearInterval(ticker);});
   </article>
  </section>
 </template>
+
+<style scoped>
+/* Overlay is guidance, not an ROI restriction: ZXing sees the full stream. */
+.barcode-camera{position:relative;width:100%;aspect-ratio:4/3;max-height:55vh;overflow:hidden;border-radius:12px;background:#111}
+.barcode-camera video{display:block;width:100%;height:100%;object-fit:cover}
+.barcode-guide{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(82%,440px);height:min(32%,115px);border:3px solid #f0fff8;border-radius:12px;box-shadow:0 0 0 100vmax rgba(0,0,0,.22);pointer-events:none}
+@media (orientation:landscape){.barcode-camera{aspect-ratio:16/9;max-height:65vh}.barcode-guide{width:min(70%,520px);height:min(38%,120px)}}
+</style>

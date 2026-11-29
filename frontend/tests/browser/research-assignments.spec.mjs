@@ -120,3 +120,19 @@ test('Barcode interruption is saved independently and allows the labeling stage'
  expect(actions.at(-1).action).toBe('finish_barcode');
  expect(run.manual_answers).toEqual({E216:'absent'});
 });
+
+test('participant chooses product and E-codes on starting a new task',async({page})=>{
+ const state=await mock(page);
+ state.data.scenario='comparison';
+ state.data.exclusions=[];
+ state.data.tasks=[{id:'task1',position:1,case_id:null,title:null,run_id:null,stage:null}];
+ await page.goto('/app/research/tasks/'+enrollment);
+ await page.getByRole('checkbox').check();
+ const start=page.getByRole('button',{name:'Начать задание'});
+ await expect(start).toBeDisabled();
+ await page.getByRole('textbox',{name:'Название товара'}).fill('Хлеб ржаной');
+ await page.getByRole('textbox',{name:'Проверяемые E-добавки'}).fill('E216');
+ await expect(start).toBeEnabled();
+ await start.click();
+ expect(state.starts[0]).toMatchObject({assignment_id:'task1',title:'Хлеб ржаной',exclusion_codes:['E216']});
+});
