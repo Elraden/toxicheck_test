@@ -17,6 +17,7 @@ export const useScannerStore = defineStore(
     const barcode = ref('');
     const productJson = shallowRef<unknown | null>(null);
     const capturedImage = ref<string | null>(null);
+    const ocrTiming = ref<{requestId:string;startedAt:number;appE2eMs:number|null}|null>(null);
 
     const scannerStarted = ref(false);
     const scanAttempts = ref(0);
@@ -104,6 +105,7 @@ export const useScannerStore = defineStore(
       barcode.value = '';
       productJson.value = null;
       capturedImage.value = null;
+      ocrTiming.value = null;
 
       scannerStarted.value = false;
       scanAttempts.value = 0;
@@ -122,6 +124,7 @@ export const useScannerStore = defineStore(
       barcode,
       productJson,
       capturedImage,
+      ocrTiming,
 
       scannerStarted,
       scanAttempts,
