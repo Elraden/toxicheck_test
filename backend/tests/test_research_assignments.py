@@ -142,6 +142,45 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r.status_code,200,r.text)
         self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.participants"),1)
 
+    async def test_restart_archives_old_run_and_rating_and_allows_new_selection(self):
+        for index in (0,1):
+            r=await self.start(index);self.assertEqual(r.status_code,200,r.text)
+            await self.conn.execute("UPDATE research.runs SET stage='completed' WHERE id=$1",UUID(r.json()["id"]))
+            if index==0: old=r.json()
+        rating="/api/research/enrollments/"+self.eid+"/rating"
+        self.assertEqual((await self.client.post(rating,json={"score":8})).status_code,200)
+        url="/api/research/runs/"+old["id"]+"/restart"
+        self.guest.user.id=self.users[1]
+        self.assertEqual((await self.client.post(url,json={})).status_code,404)
+        self.guest.user.id=self.users[0]
+        response=await self.client.post(url,json={})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual((await self.client.post(url,json={})).status_code,404)
+        self.assertEqual((await self.client.get("/api/research/runs/"+old["id"])).status_code,404)
+        self.assertEqual((await self.client.get("/api/admin/research/runs/"+old["id"])).status_code,404)
+        self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.superseded_runs"),1)
+        self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.runs"),2)
+        self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.satisfaction"),0)
+        self.assertEqual((await self.client.post(rating,json={"score":9})).status_code,409)
+        detail=(await self.client.get("/api/research/enrollments/"+self.eid)).json()
+        self.assertEqual(detail["participant_number"],self.detail["participant_number"])
+        self.assertIsNone(detail["tasks"][0]["run_id"])
+        self.assertIsNone(detail["tasks"][0]["case_id"])
+        self.assertFalse(detail["rating_available"])
+        fresh=await self.client.post("/api/research/runs",json=dict(id=str(uuid4()),study_id=str(self.study),
+            assignment_id=detail["tasks"][0]["id"],title="New product",exclusion_codes=["E216"],consent=True))
+        self.assertEqual(fresh.status_code,200,fresh.text)
+        self.assertNotEqual(fresh.json()["id"],old["id"])
+        self.assertEqual(fresh.json()["stage"],"manual_ready")
+        listing=(await self.client.get("/api/admin/research/runs")).json()
+        self.assertEqual(listing["total"],2)
+        self.assertNotIn(old["id"],[row["id"] for row in listing["items"]])
+        export=await self.client.get("/api/admin/research/export?excel=false")
+        self.assertEqual(export.status_code,200,export.text if export.status_code!=200 else "")
+        import io,zipfile
+        with zipfile.ZipFile(io.BytesIO(export.content)) as z:
+            self.assertNotIn(old["id"],z.read("experiment.json").decode())
+
     async def test_optional_rating_comment_saved_once(self):
         for index in (0,1):
             r=await self.start(index)

@@ -114,7 +114,7 @@ class ResearchService:
     async def owned(self, run_id, user_id, lock=False):
         row = (await self.db.execute(text('''SELECT r.* FROM research.runs r
             JOIN research.participants p ON p.id=r.participant_id
-            WHERE r.id=:id AND ((p.user_id=:user AND NOT EXISTS (SELECT 1 FROM research.assignments legacy_check WHERE legacy_check.run_id=r.id)) OR EXISTS (
+            WHERE r.id=:id AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id) AND ((p.user_id=:user AND NOT EXISTS (SELECT 1 FROM research.assignments legacy_check WHERE legacy_check.run_id=r.id)) OR EXISTS (
              SELECT 1 FROM research.assignments a JOIN research.invitations i ON i.enrollment_id=a.enrollment_id
              JOIN research.access_grants g ON g.invitation_id=i.id
              WHERE a.run_id=r.id AND g.user_id=:user AND i.revoked_at IS NULL AND i.expires_at>now()))''' + (' FOR UPDATE OF r' if lock else '')),
@@ -129,7 +129,7 @@ class ResearchService:
         else:
             record = (await self.db.execute(text('''SELECT r.*, c.title AS case_title, s.title AS study_title
                 FROM research.runs r JOIN research.cases c ON c.id=r.case_id
-                JOIN research.studies s ON s.id=r.study_id WHERE r.id=:id'''), dict(id=run_id))).mappings().first()
+                JOIN research.studies s ON s.id=r.study_id WHERE r.id=:id AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id)'''), dict(id=run_id))).mappings().first()
             if not record:
                 raise HTTPException(404, 'Проверка не найдена.')
             row = dict(record)
@@ -210,7 +210,7 @@ class ResearchService:
         return await self.detail(run_id, user_id)
 
     async def validate(self, actor, run_id, payload: ValidationInput):
-        run = (await self.db.execute(text('SELECT * FROM research.runs WHERE id=:id FOR UPDATE'), dict(id=run_id))).mappings().first()
+        run = (await self.db.execute(text('SELECT * FROM research.runs r WHERE id=:id AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id) FOR UPDATE'), dict(id=run_id))).mappings().first()
         if not run:
             raise HTTPException(404, 'Проверка не найдена.')
         current = (await self.db.execute(text('SELECT * FROM research.validations WHERE run_id=:id FOR UPDATE'), dict(id=run_id))).mappings().one()

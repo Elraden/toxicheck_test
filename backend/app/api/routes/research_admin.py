@@ -22,7 +22,7 @@ router = APIRouter(dependencies=[Depends(require_admin)])
 
 
 def filters(study_id=None, participant_id=None, case_id=None, stage=None, validation=None, since=None, until=None, errors=False):
-    clauses, params = ['true'], {}
+    clauses, params = ['NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id)'], {}
     for column, value in [('study_id', study_id), ('participant_id', participant_id), ('case_id', case_id), ('stage', stage)]:
         if value is not None:
             clauses.append(f'r.{column}=:{column}')
@@ -100,7 +100,7 @@ async def detail(run_id: UUID, reveal: bool = False, admin: Principal = Depends(
     async with db.begin():
         if reveal:
             # A read-access audit, not a modification of the experiment's data.
-            if not await db.scalar(text('SELECT id FROM research.runs WHERE id=:id'), dict(id=run_id)):
+            if not await db.scalar(text('SELECT id FROM research.runs r WHERE id=:id AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id)'), dict(id=run_id)):
                 raise HTTPException(404, 'Проверка не найдена.')
             await ResearchService(db).audit(admin.user.id, 'analysis_revealed', run_id)
         return await ResearchService(db).detail(run_id, admin=True, reveal=reveal)
@@ -117,7 +117,7 @@ async def link_case(run_id: UUID, payload: LinkCaseInput, admin: Principal = Dep
     async with db.begin():
         if not await db.scalar(text('SELECT id FROM research.cases WHERE id=:id'), dict(id=payload.case_id)):
             raise HTTPException(404, 'Этикетка не найдена. Используйте case_id существующей проверки.')
-        old = await db.scalar(text('SELECT case_id FROM research.runs WHERE id=:id FOR UPDATE'), dict(id=run_id))
+        old = await db.scalar(text('SELECT case_id FROM research.runs r WHERE id=:id AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id) FOR UPDATE'), dict(id=run_id))
         if not old:
             raise HTTPException(404, 'Проверка не найдена.')
         await db.execute(text('UPDATE research.runs SET case_id=:case,revision=revision+1,updated_at=now() WHERE id=:id'), dict(id=run_id, case=payload.case_id))
@@ -128,7 +128,7 @@ async def link_case(run_id: UUID, payload: LinkCaseInput, admin: Principal = Dep
 @router.get('/runs/{run_id}/photos/{photo_id}')
 async def photo(run_id: UUID, photo_id: UUID, db: AsyncSession = Depends(get_annotation_session)):
     async with db.begin():
-        row = (await db.execute(text('SELECT * FROM research.photos WHERE id=:id AND run_id=:run'), dict(id=photo_id, run=run_id))).mappings().first()
+        row = (await db.execute(text('SELECT * FROM research.photos p WHERE id=:id AND run_id=:run AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=p.run_id)'), dict(id=photo_id, run=run_id))).mappings().first()
         if not row or not photo_path(row['storage_key']).is_file():
             raise HTTPException(404, 'Фото недоступно.')
         return FileResponse(photo_path(row['storage_key']), media_type=row['mime_type'], headers={'X-Content-Type-Options': 'nosniff'})

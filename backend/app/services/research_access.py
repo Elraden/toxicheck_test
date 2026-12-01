@@ -77,3 +77,29 @@ async def assignment_run(db, user_id, payload):
     await db.execute(text("UPDATE research.assignments SET run_id=:run WHERE id=:id"),
                      dict(run=run_id,id=assignment["id"]))
     return run_id
+
+async def restart_assignment(db, user_id, run_id):
+    """Atomically detach a finished pilot run, keeping all old rows and photos archived."""
+    assignment=(await db.execute(text("SELECT * FROM research.assignments WHERE run_id=:id"),dict(id=run_id))).mappings().first()
+    if not assignment:
+        raise HTTPException(404,"Задание недоступно.")
+    e=await enrollment(db,assignment["enrollment_id"],user_id,lock=True)
+    await db.execute(text("SELECT id FROM research.participants WHERE id=:id FOR UPDATE"),dict(id=e["participant_id"]))
+    assignment=(await db.execute(text("SELECT * FROM research.assignments WHERE id=:id FOR UPDATE"),dict(id=assignment["id"]))).mappings().one()
+    if assignment["run_id"]!=run_id:
+        raise HTTPException(409,"Задание уже перезапущено. Обновите список заданий.")
+    run=(await db.execute(text("SELECT * FROM research.runs WHERE id=:id FOR UPDATE"),dict(id=run_id))).mappings().one()
+    if run["stage"] not in ("completed","aborted"):
+        raise HTTPException(409,"Сначала завершите или прервите проверку.")
+    if not await db.scalar(text("SELECT is_open FROM research.studies WHERE id=:id FOR SHARE"),dict(id=e["study_id"])):
+        raise HTTPException(409,"Исследование закрыто.")
+    # The old CSI belongs to the previous series of checks, not the new one.
+    rating=await db.scalar(text("SELECT to_jsonb(s) FROM research.satisfaction s WHERE enrollment_id=:id"),dict(id=e["id"]))
+    await db.execute(text("""INSERT INTO research.superseded_runs(run_id,assignment_id,satisfaction)
+        VALUES(:run,:assignment,CAST(:rating AS jsonb))"""),
+        dict(run=run_id,assignment=assignment["id"],rating=encoded(rating) if rating is not None else None))
+    await db.execute(text("DELETE FROM research.satisfaction WHERE enrollment_id=:id"),dict(id=e["id"]))
+    await db.execute(text("UPDATE research.assignments SET run_id=NULL,case_id=NULL WHERE id=:id"),dict(id=assignment["id"]))
+    if await db.scalar(text("SELECT count(*) FROM research.assignments WHERE enrollment_id=:id"),dict(id=e["id"]))==1:
+        await db.execute(text("UPDATE research.enrollments SET exclusions='[]'::jsonb WHERE id=:id"),dict(id=e["id"]))
+    return {"enrollment_id":e["id"]}

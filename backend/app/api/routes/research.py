@@ -37,7 +37,7 @@ async def runs(user: Principal = Depends(guest_user), db: AsyncSession = Depends
         return [dict(row) for row in (await db.execute(text('''SELECT r.id,r.stage,r.created_at,r.scenario,c.title,s.title AS study_title
             FROM research.runs r JOIN research.participants p ON p.id=r.participant_id
             JOIN research.cases c ON c.id=r.case_id JOIN research.studies s ON s.id=r.study_id
-            WHERE p.user_id=:user ORDER BY r.created_at DESC LIMIT 100'''), dict(user=user.user.id))).mappings()]
+            WHERE p.user_id=:user AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id) ORDER BY r.created_at DESC LIMIT 100'''), dict(user=user.user.id))).mappings()]
 
 
 @router.post('/runs')
@@ -50,6 +50,14 @@ async def create_run(payload: RunInput, user: Principal = Depends(guest_write), 
                 return await ResearchService(db).detail(payload.id,user.user.id)
             raise HTTPException(422,'Для нового задания откройте персональную ссылку организатора.')
         return await ResearchService(db).create(user.user.id, payload)
+
+
+@router.post('/runs/{run_id}/restart')
+async def restart_run(run_id: UUID, user: Principal = Depends(guest_write), db: AsyncSession = Depends(get_annotation_session)):
+    from app.services.research_access import restart_assignment
+    await throttle('research-restart:' + str(user.user.id), 30, 3600)
+    async with db.begin():
+        return await restart_assignment(db,user.user.id,run_id)
 
 
 @router.get('/runs/{run_id}')
