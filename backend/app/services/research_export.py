@@ -60,7 +60,8 @@ def protocol_rows(run):
                 else {'product_not_found':'no_data','composition_missing':'insufficient_data'}.get(attempt_status,'failed') if finished is not None
                 else 'incomplete')
         technical_failure=finished is not None and not skipped and not aborted and not success and attempt_status in (
-            'needs_retake','error','service_error','network_error','timeout','camera_error','product_not_found','composition_missing','no_code')
+            'needs_retake','error','service_error','network_error','timeout','camera_error','no_code')
+        data_unavailable=finished is not None and not aborted and attempt_status in ('product_not_found','composition_missing')
         raw_detected=result.get('app_detected_e_codes')
         if raw_detected is None and analysis:
             raw_detected=sorted({m['code'].upper() for m in analysis.get('matched',[]) if m.get('code')})
@@ -77,12 +78,13 @@ def protocol_rows(run):
             'input_method':a.get('capture_source') if method=='ocr' else 'barcode' if method=='barcode' else 'manual',
             'analysis_started_at':a.get('started_at') if method=='ocr' else a.get('detected_at'),
             'result_displayed_at':a.get('displayed_at'),'app_e2e_ms':e2e if success else None,
-            'failure_response_ms':(e2e if method=='ocr' else a.get('failure_response_ms')) if not delivered else None,
+            'failure_response_ms':(a.get('failure_response_ms',e2e) if method=='ocr' else a.get('failure_response_ms')) if not delivered else None,
             'barcode_decoded_at':a.get('detected_at'),'detection_ms':a.get('client_detection_ms'),
             'lookup_ms':a.get('lookup_ms'),'server_processing_ms':a.get('server_processing_ms'),
             'product_found':found,'ingredients_available':available,'ingredients_sufficient':a.get('ingredients_sufficient'),
             'analysis_success':delivered if method!='manual' and a else None,'successful_check':success if finished is not None else None,
-            'fallback_used':False,'error_reason':run.get('error_reason') if aborted else a.get('error') or (attempt_status if technical_failure else None),
+            'fallback_used':False,'failure_kind':'technical' if technical_failure else 'unavailable_data' if data_unavailable else 'permission' if attempt_status=='camera_denied' and not aborted else None,
+            'error_reason':run.get('error_reason') if aborted else a.get('error') or (attempt_status if technical_failure or data_unavailable else None),
             'raw_ingredient_text':result.get('raw_ingredient_text') if method=='ocr' else result.get('ingredientsText'),
             'normalized_ingredients':analysis.get('tokens'),'app_detected_e_codes':raw_detected if delivered else None,
             'matched_restrictions':sorted(detected) if delivered else None,'photo_id':photo_id,
@@ -187,6 +189,7 @@ def write_export(target: Path, details: list, photos: list, include_photos: bool
             'Recall/Precision рассчитываются вне приложения по подтверждённым эталонам; e_detections.csv содержит пары и флаги включения.\n'
             'checks.csv: одна итоговая запись на метод; повторы включены только в UTCT. Неуспешные, прерванные, пропущенные и незавершенные проверки не включаются в медианы успешных проверок.\n'
             'Основной расчет качества: include_primary (одна пара продукт × E-код на метод по принятому итоговому успешному результату). Дополнительный расчет: include_supplementary (основные пары и FN итоговых неуспешных технических проверок с подтвержденным эталоном). Промежуточные попытки не экспортируются.\n'
+            'Отсутствие продукта/состава в OFF учитывается в доле неуспешных проверок отдельно от технических сбоев; в дополнительный расчет качества входят только технические сбои с подтвержденным эталоном.\n'
             'Достаточность непустого состава OFF не установлена независимо: NULL означает неизвестно, а не пригодный состав.\n'
             'Порядок comparison: manual → app; времена зависят от повторного знакомства с этикеткой.\n'
             'Значения CSV/XLSX, похожие на формулы, экранированы апострофом.\n')

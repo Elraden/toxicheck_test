@@ -165,6 +165,11 @@ class ResearchRulesTests(unittest.TestCase):
         self.assertEqual(checks[-1]['status'],'interrupted')
         self.assertIsNone(checks[-1]['app_e2e_ms'])
         self.assertFalse(any(p['include_supplementary'] for p in pairs))
+        unavailable={**run,'barcode_attempts':[{'id':'final','status':'product_not_found','product_found':False}]}
+        checks,pairs,_=protocol_rows(unavailable)
+        self.assertEqual(checks[-1]['status'],'no_data')
+        self.assertEqual(checks[-1]['failure_kind'],'unavailable_data')
+        self.assertFalse(any(p['include_supplementary'] for p in pairs))
 
     def test_export_contains_only_final_attempt_and_photo(self):
         run={'id':'r','attempts':[{'id':'obsolete-attempt','photo_id':'obsolete-photo','status':'error'},

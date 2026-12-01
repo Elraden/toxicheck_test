@@ -272,6 +272,7 @@ onBeforeUnmount(() => { photoVersion++; clearInterval(ticker); clearTimeout(draf
         <input ref="galleryInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="selectFile($event,'file')">
         <input ref="fileInput" type="file" accept="image/*" capture="environment" hidden @change="selectFile($event,'native_camera')">
         <img v-if="photo" :src="photo" class="research-photo" :alt="selectedFile">
+        <img v-else-if="chosen?.photo_id" :src="photoUrl(run.id,chosen.photo_id)" class="research-photo" alt="Фото текущего результата">
         <p v-if="preparingPhoto" role="status">Подготавливаем фото…</p>
         <div v-if="photo" class="research-actions" role="group" aria-label="Поворот фото">
           <button type="button" :disabled="busy || preparingPhoto || !!pendingTiming || ocrProcessing" aria-label="Повернуть влево" title="Повернуть влево" @click="rotatePhoto(-1)"><RotateCcw :size="22" /></button>

@@ -28,6 +28,13 @@ def final_projection(run):
     def clean(item):
         return {k:v for k,v in item.items() if k != 'retry_of_run_id'}
     result['attempts'] = [clean(ocr)] if ocr else []
+    # Historical OCR storage uses app_e2e_ms for both success and failure.
+    # In the study projection never label a failure response as successful App E2E.
+    if ocr and ocr.get('status')!='success':
+        item=result['attempts'][0]
+        if 'failure_response_ms' not in item:
+            item['failure_response_ms']=item.get('app_e2e_ms')
+        item['app_e2e_ms']=None
     result['barcode_attempts'] = [clean(barcode)] if barcode else []
     photos = run.get('photos', [])
     # Retain evidence even when OCR never produced an attempt.

@@ -152,10 +152,10 @@ onMounted(initialize);
           </template>
           <p v-if="detail.app_skipped">OCR пропущен.</p>
           <details v-for="attempt in detail.attempts" :key="attempt.id"><summary>Результат OCR · {{ attemptNames[attempt.status] }}</summary>
-            <p>{{attempt.status==='success'?'App E2E':'Время до сообщения об ошибке'}}: {{ duration(attempt.app_e2e_ms) }} · Сервер: {{ duration(attempt.server_processing_ms) }}</p>
+            <p>{{attempt.status==='success'?'App E2E':'Время до сообщения об ошибке'}}: {{ duration(attempt.status==='success'?attempt.app_e2e_ms:attempt.failure_response_ms) }} · Сервер: {{ duration(attempt.server_processing_ms) }}</p>
             <p v-if="attempt.error" class="research-error">{{ attempt.error }}</p>
             <p class="muted research-prewrap">Фото: {{ attempt.photo_id }}<br>Приложение: {{ attempt.app_version }}<br>Алгоритм: {{ attempt.pipeline_version }}<br>Каталог: {{ attempt.catalog_version }}</p>
-            <template v-if="reveal"><p>Найдены E-коды: {{ attempt.result?.app_detected_e_codes.join(', ') || 'Нет' }}</p><p>Совпали с исключениями: {{ attempt.result?.matched_restrictions.join(', ') || 'Нет' }}</p><pre>{{ JSON.stringify(attempt.result, null, 2) }}</pre></template>
+            <template v-if="reveal"><p v-if="attempt.status!=='success'">Итоговый анализ не получен. Частичные данные не входят в основной расчёт качества.</p><template v-else><p>Найдены E-коды: {{ attempt.result?.app_detected_e_codes.join(', ') || 'Нет' }}</p><p>Совпали с исключениями: {{ attempt.result?.matched_restrictions.join(', ') || 'Нет' }}</p></template><pre>{{ JSON.stringify(attempt.result, null, 2) }}</pre></template>
           </details>
         </section>
         <p v-if="detail.barcode_skipped">Проверка штрихкода пропущена.</p>
