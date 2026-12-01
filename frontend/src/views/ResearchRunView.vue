@@ -9,7 +9,8 @@ import { getIngredient, type IngredientDetail } from '@/services/backendApi';
 import { rulePresentation } from '@/services/ingredientPresentation';
 import ResearchBarcode from '@/components/ResearchBarcode.vue';
 import ResearchAnswers from '@/components/ResearchAnswers.vue';
-import { researchWrite, photoUrl, fileData, duration, stageNames, type Answers, type Attempt, type ResearchRun } from '@/services/research';
+import ResearchTimingSummary from '@/components/ResearchTimingSummary.vue';
+import { researchWrite, photoUrl, fileData, duration, finalTimings, stageNames, type Answers, type Attempt, type ResearchRun } from '@/services/research';
 import '@/research.css';
 
 const route = useRoute(), router = useRouter();
@@ -320,7 +321,7 @@ onBeforeUnmount(() => { photoVersion++; clearInterval(ticker); clearTimeout(draf
         <label class="research-check"><input v-model="skip" type="checkbox" :disabled="busy">Пропустить разметку</label>
         <button class="research-primary" :disabled="busy">Сохранить и завершить исследование</button>
       </form>
-      <section v-if="['completed','aborted'].includes(run.stage)" class="research-card"><h2>{{ run.stage === 'completed' ? 'Спасибо за участие!' : 'Проверка прервана' }}</h2><p>Сохранённые этапы доступны команде исследования.</p><p>Ручная проверка: {{ duration(run.manual_duration_ms) }}. ToxiCheck: {{ duration(run.app_duration_ms) }}.</p><div class="research-actions"><button v-if="run.enrollment_id" :disabled="busy" @click="restart">Пройти заново</button><RouterLink :to="run.enrollment_id?{name:'research-tasks',params:{enrollmentId:run.enrollment_id}}:{name:'research'}">К заданиям и итоговой оценке →</RouterLink></div></section>
+      <section v-if="['completed','aborted'].includes(run.stage)" class="research-card"><h2>{{ run.stage === 'completed' ? 'Спасибо за участие!' : 'Проверка прервана' }}</h2><p>Сохранённые этапы доступны команде исследования.</p><ResearchTimingSummary v-if="run.stage==='completed'&&!run.enrollment_id" :timings="finalTimings(run)" /><p v-else-if="run.stage==='aborted'">Ручная проверка: {{ duration(run.manual_duration_ms) }}. ToxiCheck: {{ duration(run.app_duration_ms) }}.</p><p v-else>Итоговые замеры доступны в списке заданий после оценки удовлетворённости.</p><div class="research-actions"><button v-if="run.enrollment_id" :disabled="busy" @click="restart">Пройти заново</button><RouterLink :to="run.enrollment_id?{name:'research-tasks',params:{enrollmentId:run.enrollment_id}}:{name:'research'}">К заданиям и итоговой оценке →</RouterLink></div></section>
       <details v-else class="research-card"><summary>Завершить участие досрочно</summary><p>Уже сохранённые данные останутся в исследовании. Проверка будет отмечена как прерванная.</p><button class="research-danger" :disabled="busy" @click="stage('abort')">Прервать эту проверку</button></details>
     </template>
   </section>

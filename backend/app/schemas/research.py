@@ -39,9 +39,12 @@ class StageInput(Payload):
     reason: str = Field(default='', max_length=1000)
 
 
+RESEARCH_PHOTO_MAX_BYTES = 32 * 1024 * 1024
+
+
 class PhotoInput(Payload):
     id: UUID
-    image_base64: str = Field(min_length=1, max_length=16 * 1024 * 1024 + 128)
+    image_base64: str = Field(min_length=1, max_length=4 * ((RESEARCH_PHOTO_MAX_BYTES + 2) // 3) + 128)
 
 
 class AttemptInput(Payload):

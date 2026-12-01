@@ -15,7 +15,8 @@ from PIL import Image
 from app.core.config import settings
 from app.db.session import get_identity_session
 from app.main import create_app
-from app.schemas.research import StageInput
+from app.schemas.research import StageInput, PhotoInput, RESEARCH_PHOTO_MAX_BYTES
+from pydantic import ValidationError
 from app.services.research_service import transition, normalize_codes
 from app.services.research_storage import decode_photo, store_photo, photo_path
 from app.services.research_export import cell, write_export, protocol_rows
@@ -103,6 +104,20 @@ class ResearchRulesTests(unittest.TestCase):
         self.assertEqual(normalize_codes(['Е 202', 'E-202', 'e924a']), ['E202', 'E924A'])
         with self.assertRaises(HTTPException):
             normalize_codes(['сорбат калия'])
+
+    def test_research_photo_limit_accepts_large_images_and_rejects_oversize(self):
+        output = BytesIO()
+        Image.new('RGB', (2400, 2000), 'white').save(output, 'PNG', compress_level=0)
+        data = output.getvalue()
+        self.assertGreater(len(data), 12 * 1024 * 1024)
+        self.assertLess(len(data), RESEARCH_PHOTO_MAX_BYTES)
+        photo = PhotoInput(id=uuid4(), image_base64='data:image/png;base64,'+base64.b64encode(data).decode())
+        self.assertEqual(decode_photo(photo.image_base64), (data,'image/png'))
+        too_large = base64.b64encode(b'x' * (RESEARCH_PHOTO_MAX_BYTES + 1)).decode()
+        with self.assertRaises(HTTPException):
+            decode_photo(too_large)
+        with self.assertRaises(ValidationError):
+            PhotoInput(id=uuid4(),image_base64='a'*(4*((RESEARCH_PHOTO_MAX_BYTES+2)//3)+129))
 
     def test_photo_validation_and_immutable_ids(self):
         with self.assertRaises(HTTPException):

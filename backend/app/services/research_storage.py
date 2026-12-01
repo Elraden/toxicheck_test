@@ -8,13 +8,14 @@ import warnings
 
 from fastapi import HTTPException
 from app.core.config import settings
+from app.schemas.research import RESEARCH_PHOTO_MAX_BYTES
 
 
 def decode_photo(value: str) -> tuple[bytes, str]:
     from PIL import Image, UnidentifiedImageError
     try:
         raw = base64.b64decode(value.split(',', 1)[-1], validate=True)
-        if not raw or len(raw) > 12 * 1024 * 1024:
+        if not raw or len(raw) > RESEARCH_PHOTO_MAX_BYTES:
             raise ValueError()
         with warnings.catch_warnings():
             warnings.simplefilter('error', Image.DecompressionBombWarning)
@@ -25,7 +26,7 @@ def decode_photo(value: str) -> tuple[bytes, str]:
                 im.verify()
         return raw, mime
     except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError, Image.DecompressionBombWarning):
-        raise HTTPException(422, 'Нужно фото JPEG, PNG или WebP до 12 МБ и 40 мегапикселей.') from None
+        raise HTTPException(422, 'Нужно фото JPEG, PNG или WebP до 32 МБ и 40 мегапикселей.') from None
 
 
 def photo_path(key: str) -> Path:

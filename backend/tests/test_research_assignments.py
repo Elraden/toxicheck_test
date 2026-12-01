@@ -124,6 +124,37 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get("/api/research/runs/"+run["id"])).status_code,404)
         self.assertEqual((await self.client.post("/api/research/invitations/exchange",json={"token":self.invite})).status_code,404)
 
+    async def test_final_timings_follow_csi_and_use_accepted_attempts(self):
+        for index in (0,1):
+            response=await self.start(index)
+            self.assertEqual(response.status_code,200,response.text)
+            rid=UUID(response.json()["id"])
+            await self.conn.execute("""UPDATE research.runs SET stage='completed',manual_duration_ms=48000,
+                app_duration_ms=19000,app_finished_at=now(),barcode_finished_at=now() WHERE id=$1""",rid)
+            pid=uuid4()
+            await self.conn.execute("""INSERT INTO research.photos(id,run_id,storage_key,mime_type,sha256,size_bytes)
+                VALUES($1,$2,$3,'image/png','test',100)""",pid,rid,str(pid))
+            old,final=uuid4(),uuid4()
+            await self.conn.execute("""INSERT INTO research.attempts(id,run_id,photo_id,status,app_version,pipeline_version,catalog_version,capture_source,
+                app_e2e_ms,displayed_at,result,started_at)
+                VALUES($1,$3,$4,'success','a','p','c','file',9000,now(),'{"analysis":{"matched":[]}}',now()-interval '2 seconds'),
+                ($2,$3,$4,'success','a','p','c','file',11000,now(),'{"analysis":{"matched":[]}}',now())""",old,final,rid,pid)
+            bid=uuid4()
+            await self.conn.execute("""INSERT INTO research.barcode_attempts(id,run_id,status,app_e2e_ms,displayed_at,result)
+                VALUES($1,$2,'product_not_found',500,now(),NULL)""",bid,rid)
+            await self.conn.execute("UPDATE research.runs SET selected_attempt_id=$2,selected_barcode_attempt_id=$3 WHERE id=$1",rid,final,bid)
+        path="/api/research/enrollments/"+self.eid
+        before=(await self.client.get(path)).json()
+        self.assertTrue(before["rating_available"])
+        self.assertNotIn("timings",before["tasks"][0])
+        self.assertEqual((await self.client.post(path+"/rating",json={"score":8})).status_code,200)
+        after=(await self.client.get(path)).json()
+        for task in after["tasks"]:
+            self.assertEqual(task["timings"]["ocr_e2e_ms"],11000)
+            self.assertIsNone(task["timings"]["barcode_e2e_ms"])
+            self.assertEqual(task["timings"]["manual_duration_ms"],48000)
+            self.assertEqual(task["timings"]["app_duration_ms"],19000)
+
     async def test_satisfaction_after_tasks_once_globally_and_zero_is_a_real_rating(self):
         path="/api/research/enrollments/"+self.eid+"/rating"
         self.assertEqual((await self.client.post(path,json={"score":8})).status_code,409)
