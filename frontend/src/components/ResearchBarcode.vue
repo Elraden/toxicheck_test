@@ -7,7 +7,7 @@ const props=defineProps<{runId:string;attempts:BarcodeAttempt[];begin:()=>Promis
 const emit=defineEmits<{updated:[];busyChange:[value:boolean]}>();
 const {videoElement,startBarcodeScanning,stopCamera}=useCameraScanner();
 const current=ref<BarcodeAttempt|null>(null),error=ref(''),working=ref(false),scanning=ref(false),now=ref(performance.now());
-let started=0,decoded:number|null=null,localAttemptId:string|null=null,generation=0,timeout:ReturnType<typeof setTimeout>|undefined;
+let started=0,decoded:number|null=null,localAttemptId:string|null=null,generation=0;
 const pendingTiming=ref<{id:string;payload:BarcodeDisplayTiming}|null>(null);
 watch(()=>working.value||pendingTiming.value!==null,value=>emit('busyChange',value),{flush:'sync'});
 const ticker=setInterval(()=>now.value=performance.now(),500);
@@ -17,7 +17,7 @@ const names:Record<string,string>={scanning:'Поиск кода',lookup:'Заг
  service_error:'Ошибка сервиса',timeout:'Время ожидания истекло',interrupted:'Попытка прервана'};
 const visibleAttempts=computed(()=>current.value&&!props.attempts.some(a=>a.id===current.value!.id)?[...props.attempts,current.value]:props.attempts.map(a=>a.id===current.value?.id?current.value:a));
 const blocked=computed(()=>props.attempts.some(a=>['scanning','lookup'].includes(a.status)));
-function stop(){clearTimeout(timeout);stopCamera();scanning.value=false;}
+function stop(){stopCamera();scanning.value=false;}
 async function saveTiming(){
  const timing=pendingTiming.value;
  if(!timing)return;
@@ -76,8 +76,6 @@ async function start(){
   localAttemptId=current.value.id;
   scanning.value=true;await nextTick();
   if(version!==generation)return;
-  // The protocol's scan timeout includes camera permission time.
-  timeout=setTimeout(()=>{if(version===generation)void finish('no_code');},30000);
   await startBarcodeScanning(async code=>{
    if(version!==generation)return;
    decoded=performance.now(); // monotonic clock starts at handoff of the decoded code
@@ -102,14 +100,14 @@ onBeforeUnmount(()=>{generation++;stop();clearInterval(ticker);});
  <section class="research-card">
   <h2>Проверка штрихкода</h2>
   <p>Результаты ручной проверки и OCR уже зафиксированы. При необходимости поверните телефон горизонтально и поместите штрихкод в рамку.</p>
-  <p>На поиск кода отводится 30 секунд на попытку. Все повторы и ошибки сохраняются отдельно.</p>
+  <p>Если считать штрихкод не получается, отметьте это кнопкой ниже. Все повторы и ошибки сохраняются отдельно.</p>
   <div v-show="scanning" class="barcode-camera">
    <video ref="videoElement" autoplay muted playsinline></video>
    <div class="barcode-guide" aria-hidden="true"></div>
   </div>
   <p v-if="working">Время попытки: {{duration(now-started)}}</p>
   <button :disabled="working||blocked||!!pendingTiming" class="research-primary" @click="start">Начать сканирование штрихкода</button>
-  <button v-if="scanning" @click="finish('interrupted')">Остановить попытку</button>
+  <div v-if="scanning" class="research-actions"><button @click="finish('no_code')">Не удалось считать штрихкод</button><button @click="finish('interrupted')">Остановить попытку</button></div>
   <p v-if="error" class="research-error" role="alert">{{error}}</p>
   <button v-if="pendingTiming" :disabled="working" @click="retryTiming">Повторить сохранение замера</button>
   <article v-for="item in visibleAttempts" :key="item.id" class="research-card">

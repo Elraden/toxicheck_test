@@ -12,6 +12,7 @@ async function mock(page,completed=false){
   if(path==='/api/auth/session')return route.fulfill({json:session});
   if(path==='/api/research/invitations/exchange'){state.exchanged=true;return route.fulfill({json:{enrollment_id:enrollment}});}
   if(path==='/api/research/enrollments/'+enrollment)return route.fulfill({json:data});
+  if(path==='/api/ingredients')return route.fulfill({json:{items:[{id:'a',code:'E216',name:'Пропилпарабен',category:'Консервант'},{id:'b',code:'E211',name:'Бензоат натрия',category:'Консервант'},{id:'c',code:'E202',name:'Сорбат калия',category:'Консервант'}],total:3,limit:100,offset:0}});
   if(path.endsWith('/rating')){
    state.ratings.push(route.request().postDataJSON());
    data.rating=state.ratings.at(-1).score;
@@ -85,7 +86,12 @@ test('gallery sends its image to the same OCR endpoint with an explicit source',
  expect(submitted.imageBase64.length).toBeGreaterThan(100);
 });
 
-test('Barcode interruption is saved independently and allows the labeling stage',async({page})=>{
+for(const outcome of ['interrupted','no_code']){
+test('Barcode '+outcome+' is saved without a 30-second scan limit and allows labeling',async({page})=>{
+ await page.addInitScript(()=>{
+  Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:()=>new Promise(()=>{})});
+ });
+ await page.clock.install();
  const run={id:'barcode-run',participant_id:participant,participant_number:127,enrollment_id:enrollment,
   stage:'barcode_ready',scenario:'comparison',revision:2,barcode_required:true,barcode_started_at:null,
   exclusions:[{e_code:'E216'}],attempts:[],photos:[],barcode_attempts:[],manual_answers:{E216:'absent'},app_answers:{E216:'present'}};
@@ -119,8 +125,11 @@ test('Barcode interruption is saved independently and allows the labeling stage'
  await expect(finish).toHaveCount(0);
  await page.getByRole('button',{name:'Начать сканирование штрихкода'}).click();
  await expect.poll(()=>actions[0]?.action).toBe('start_barcode');
- await page.getByRole('button',{name:'Остановить попытку'}).click();
- await expect(page.getByText('Попытка прервана',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Не удалось считать штрихкод'})).toBeVisible();
+ await page.clock.fastForward(31000);
+ expect(run.barcode_attempts[0].status).toBe('scanning');
+ await page.getByRole('button',{name:outcome==='no_code'?'Не удалось считать штрихкод':'Остановить попытку'}).click();
+ await expect(page.getByText(outcome==='no_code'?'Код не найден':'Попытка прервана',{exact:true})).toBeVisible();
  await expect(finish).toBeEnabled();
  await finish.click();
  await expect(page.getByRole('heading',{name:'Перенесите состав с этикетки'})).toBeVisible();
@@ -129,7 +138,9 @@ test('Barcode interruption is saved independently and allows the labeling stage'
  expect(timings[0].app_e2e_ms).toBeNull();
  expect(timings[0].failure_response_ms).toBeGreaterThanOrEqual(0);
  expect(run.manual_answers).toEqual({E216:'absent'});
+ expect(run.barcode_attempts[0].status).toBe(outcome);
 });
+}
 
 test('participant chooses product and E-codes on starting a new task',async({page})=>{
  const state=await mock(page);
@@ -141,10 +152,20 @@ test('participant chooses product and E-codes on starting a new task',async({pag
  const start=page.getByRole('button',{name:'Начать задание'});
  await expect(start).toBeDisabled();
  await page.getByRole('textbox',{name:'Название товара'}).fill('Хлеб ржаной');
- await page.getByRole('textbox',{name:'Проверяемые E-добавки'}).fill('E216');
+ await page.getByRole('button',{name:'Выбрать E-добавки'}).click();
+ const search=page.getByRole('searchbox',{name:'Поиск E-добавок'});
+ await search.fill('е21');
+ await page.getByRole('checkbox',{name:'Пропилпарабен (E216)'}).check();
+ await page.getByRole('checkbox',{name:'Бензоат натрия (E211)'}).check();
+ await search.fill('СОРБАТ');
+ await page.getByRole('checkbox',{name:'Сорбат калия (E202)'}).check();
+ await page.getByRole('button',{name:'Удалить Сорбат калия (E202)'}).click();
+ await search.fill('e211');
+ await expect(page.getByRole('checkbox',{name:'Бензоат натрия (E211)'})).toBeChecked();
+ await expect(page.getByText('Консервант',{exact:true})).toHaveCount(0);
  await expect(start).toBeEnabled();
  await start.click();
- await expect.poll(()=>state.starts[0]).toMatchObject({assignment_id:'task1',title:'Хлеб ржаной',exclusion_codes:['E216']});
+ await expect.poll(()=>state.starts[0]).toMatchObject({assignment_id:'task1',title:'Хлеб ржаной',exclusion_codes:['E216','E211']});
  await expect(page.getByRole('heading',{name:'Шаг 1 из 4 · Самостоятельная проверка'})).toBeVisible();
 });
 
