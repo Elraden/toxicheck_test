@@ -17,6 +17,7 @@ from app.services.identity import Principal
 from app.services.research_service import ResearchService
 from app.services.research_storage import photo_path
 from app.services.research_export import write_export
+from app.services.research_final import FINAL_OCR, FINAL_BARCODE, FINAL_PHOTO
 
 router = APIRouter(dependencies=[Depends(require_admin)])
 
@@ -37,7 +38,7 @@ def filters(study_id=None, participant_id=None, case_id=None, stage=None, valida
         clauses.append('r.created_at<=:until')
         params['until'] = until
     if errors:
-        clauses.append("(EXISTS(SELECT 1 FROM research.attempts a WHERE a.run_id=r.id AND a.status IN ('error','needs_retake','interrupted')) OR EXISTS(SELECT 1 FROM research.barcode_attempts b WHERE b.run_id=r.id AND b.status NOT IN ('success','scanning','lookup')))")
+        clauses.append(f"(EXISTS(SELECT 1 FROM research.attempts WHERE id=({FINAL_OCR}) AND status IN ('error','needs_retake','interrupted')) OR EXISTS(SELECT 1 FROM research.barcode_attempts WHERE id=({FINAL_BARCODE}) AND status NOT IN ('success','scanning','lookup')))")
     return ' AND '.join(clauses), params
 
 
@@ -87,7 +88,7 @@ async def runs(query=Depends(query_filters), offset: int = Query(0, ge=0), limit
         rows = (await db.execute(text('''SELECT r.id,r.study_id,r.participant_id,r.case_id,r.scenario,r.stage,r.created_at,
             r.manual_duration_ms,r.app_duration_ms,r.labeling_status,c.title AS case_title,s.title AS study_title,v.status AS validation_status,
             (SELECT participant_number FROM research.participants WHERE id=r.participant_id) AS participant_number,
-            (SELECT count(*) FROM research.photos p WHERE p.run_id=r.id) AS photo_count
+            CASE WHEN (''' + FINAL_PHOTO + ''') IS NULL THEN 0 ELSE 1 END AS photo_count
             FROM research.runs r JOIN research.validations v ON v.run_id=r.id
             JOIN research.cases c ON c.id=r.case_id JOIN research.studies s ON s.id=r.study_id
             WHERE ''' + where + ' ORDER BY r.created_at DESC,r.id LIMIT :limit OFFSET :offset'),
@@ -143,11 +144,12 @@ async def export(query=Depends(query_filters), include_photos: bool = False, exc
         ids = list((await db.scalars(text('SELECT r.id FROM research.runs r JOIN research.validations v ON v.run_id=r.id WHERE ' + where + ' ORDER BY r.created_at,r.id LIMIT 2001'), params)).all())
         if len(ids) > 2000:
             raise HTTPException(422, 'Выгрузка ограничена 2000 проверок. Уточните фильтры; данные не обрезаются автоматически.')
-        photos = [dict(row) for row in (await db.execute(text('SELECT * FROM research.photos WHERE run_id=ANY(CAST(:ids AS uuid[]))'), dict(ids=ids))).mappings()]
-        if include_photos and sum(p['size_bytes'] for p in photos) > 512 * 1024 * 1024:
-            raise HTTPException(422, 'Фото занимают более 512 МБ. Уточните фильтры или выгрузите без фотографий.')
         service = ResearchService(db)
         details = [await service.detail(id, admin=True, reveal=True) for id in ids]
+        photo_ids = [p['id'] for run in details for p in run['photos']]
+        photos = [dict(row) for row in (await db.execute(text('SELECT * FROM research.photos WHERE id=ANY(CAST(:ids AS uuid[]))'), dict(ids=photo_ids))).mappings()]
+        if include_photos and sum(p['size_bytes'] for p in photos) > 512 * 1024 * 1024:
+            raise HTTPException(422, 'Фото занимают более 512 МБ. Уточните фильтры или выгрузите без фотографий.')
         await service.audit(admin.user.id, 'research_export', details={'count': len(ids), 'include_photos': include_photos, 'filters': params})
     with NamedTemporaryFile(suffix='.zip', delete=False) as file:
         target = Path(file.name)
