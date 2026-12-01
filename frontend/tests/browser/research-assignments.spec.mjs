@@ -49,6 +49,8 @@ test('rating is offered once after all tasks and zero can be submitted',async({p
  await page.goto('/app/research/tasks/'+enrollment);
  await expect(page.getByRole('button',{name:'Сохранить оценку'})).toBeDisabled();
  await page.getByRole('radio',{name:'0',exact:true}).check();
+ await expect(page.getByLabel('Что повлияло на вашу оценку?')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Сохранить оценку'})).toBeEnabled();
  await page.getByRole('button',{name:'Сохранить оценку'}).click();
  await expect(page.getByText('Ваша оценка удовлетворённости: 0 из 10.',{exact:false})).toBeVisible();
  expect(state.ratings).toEqual([{score:0}]);
@@ -85,9 +87,9 @@ test('gallery sends its image to the same OCR endpoint with an explicit source',
 
 test('Barcode interruption is saved independently and allows the labeling stage',async({page})=>{
  const run={id:'barcode-run',participant_id:participant,participant_number:127,enrollment_id:enrollment,
-  stage:'barcode_active',scenario:'comparison',revision:2,barcode_required:true,barcode_started_at:new Date().toISOString(),
+  stage:'barcode_ready',scenario:'comparison',revision:2,barcode_required:true,barcode_started_at:null,
   exclusions:[{e_code:'E216'}],attempts:[],photos:[],barcode_attempts:[],manual_answers:{E216:'absent'},app_answers:{E216:'present'}};
- const actions=[];
+ const actions=[],timings=[];
  await page.route('**/api/**',async route=>{
   const request=route.request(),path=new URL(request.url()).pathname;
   if(path==='/api/auth/session')return route.fulfill({json:session});
@@ -99,9 +101,13 @@ test('Barcode interruption is saved independently and allows the labeling stage'
    const item=run.barcode_attempts[0];item.status=request.postDataJSON().outcome;item.total_ms=50;
    return route.fulfill({json:item});
   }
-  if(path.endsWith('/displayed'))return route.fulfill({json:{saved:true}});
+  if(path.endsWith('/timing')){
+   timings.push(request.postDataJSON());return route.fulfill({json:{saved:true}});
+  }
   if(path.endsWith('/stage')){
-   actions.push(request.postDataJSON());run.stage='labeling';run.revision++;
+   const action=request.postDataJSON();actions.push(action);run.revision++;
+   if(action.action==='start_barcode'){run.stage='barcode_active';run.barcode_started_at=new Date().toISOString();}
+   else run.stage='labeling';
    return route.fulfill({json:run});
   }
   if(path==='/api/research/runs/barcode-run')return route.fulfill({json:run});
@@ -110,14 +116,18 @@ test('Barcode interruption is saved independently and allows the labeling stage'
  await page.goto('/app/research/barcode-run');
  await expect(page.getByRole('heading',{name:'Какие добавки присутствуют?'})).toHaveCount(0);
  const finish=page.getByRole('button',{name:'Завершить Barcode и перейти к разметке'});
- await expect(finish).toBeDisabled();
+ await expect(finish).toHaveCount(0);
  await page.getByRole('button',{name:'Начать сканирование штрихкода'}).click();
+ await expect.poll(()=>actions[0]?.action).toBe('start_barcode');
  await page.getByRole('button',{name:'Остановить попытку'}).click();
  await expect(page.getByText('Попытка прервана',{exact:true})).toBeVisible();
  await expect(finish).toBeEnabled();
  await finish.click();
  await expect(page.getByRole('heading',{name:'Перенесите состав с этикетки'})).toBeVisible();
  expect(actions.at(-1).action).toBe('finish_barcode');
+ expect(timings).toHaveLength(1);
+ expect(timings[0].app_e2e_ms).toBeNull();
+ expect(timings[0].failure_response_ms).toBeGreaterThanOrEqual(0);
  expect(run.manual_answers).toEqual({E216:'absent'});
 });
 
@@ -136,4 +146,89 @@ test('participant chooses product and E-codes on starting a new task',async({pag
  await start.click();
  await expect.poll(()=>state.starts[0]).toMatchObject({assignment_id:'task1',title:'Хлеб ржаной',exclusion_codes:['E216']});
  await expect(page.getByRole('heading',{name:'Шаг 1 из 4 · Самостоятельная проверка'})).toBeVisible();
+});
+
+test('research OCR needs a displayed attempt, not repeated E-additive answers',async({page})=>{
+ const run={id:'ocr-run',participant_id:participant,participant_number:127,enrollment_id:enrollment,
+  stage:'app_active',scenario:'comparison',revision:2,barcode_required:true,app_started_at:new Date().toISOString(),
+  exclusions:[{e_code:'E216'}],attempts:[],photos:[],barcode_attempts:[],manual_answers:{E216:'absent'},app_answers:{E216:'present'}};
+ const actions=[];
+ await page.route('**/api/**',async route=>{
+  const request=route.request(),path=new URL(request.url()).pathname;
+  if(path==='/api/auth/session')return route.fulfill({json:session});
+  if(path==='/api/research/runs/ocr-run')return route.fulfill({json:run});
+  if(path==='/api/research/runs/ocr-run/stage'){
+   actions.push(request.postDataJSON());run.stage='barcode_ready';run.revision++;
+   return route.fulfill({json:run});
+  }
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/app/research/ocr-run');
+ const finish=page.getByRole('button',{name:'Завершить проверку и остановить таймер'});
+ await expect(page.getByRole('heading',{name:'Какие добавки присутствуют?'})).toHaveCount(0);
+ await expect(finish).toBeDisabled();
+ const attempt={id:'ocr-attempt',status:'success',displayed_at:null,result:{
+  raw_ingredient_text:'E216',matched_restrictions:['E216'],analysis:{
+   verdict:{title:'Результат анализа',description:'Найдена добавка'},matched:[],unmatched:[]}}};
+ run.attempts=[attempt];
+ await page.reload();
+ await expect(page.getByRole('heading',{name:'Результат анализа'})).toBeVisible();
+ await expect(finish).toBeDisabled();
+ attempt.displayed_at=new Date().toISOString();
+ await page.reload();
+ await expect(finish).toBeEnabled();
+ await finish.click();
+ await expect(page.getByRole('button',{name:'Начать сканирование штрихкода'})).toBeVisible();
+ expect(actions).toHaveLength(1);
+ expect(actions[0]).toMatchObject({action:'finish_app',selected_attempt_id:'ocr-attempt'});
+ expect(actions[0]).not.toHaveProperty('answers');
+});
+
+test('Manual search question follows the stopped timer and precedes OCR',async({page})=>{
+ const run={id:'manual-run',participant_id:participant,participant_number:127,enrollment_id:enrollment,
+  stage:'manual_active',scenario:'comparison',revision:2,barcode_required:true,manual_started_at:new Date().toISOString(),
+  external_search_used:null,exclusions:[{e_code:'E216'}],attempts:[],photos:[],manual_answers:{},app_answers:{}};
+ const actions=[];
+ await page.route('**/api/**',async route=>{
+  const request=route.request(),path=new URL(request.url()).pathname;
+  if(path==='/api/auth/session')return route.fulfill({json:session});
+  if(path==='/api/research/runs/manual-run')return route.fulfill({json:run});
+  if(path==='/api/research/runs/manual-run/stage'){
+   const action=request.postDataJSON();actions.push(action);run.revision++;
+   if(action.action==='save_manual')run.manual_answers=action.answers;
+   if(action.action==='finish_manual'){run.manual_answers=action.answers;run.manual_duration_ms=42000;run.stage='app_ready';}
+   if(action.action==='save_external_search')run.external_search_used=action.external_search_used;
+   if(action.action==='start_app'){run.stage='app_active';run.app_started_at=new Date().toISOString();}
+   return route.fulfill({json:run});
+  }
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/app/research/manual-run');
+ await expect(page.getByText('Время задания:',{exact:false})).toBeVisible();
+ const question=page.getByLabel('Использовали поиск в интернете или дополнительные справочные источники?');
+ await expect(question).toHaveCount(0);
+ const finish=page.getByRole('button',{name:'Завершить проверку и остановить таймер'});
+ await expect(finish).toBeDisabled();
+ await page.getByRole('radio',{name:'Присутствует',exact:true}).check();
+ await finish.click();
+ await expect(question).toBeVisible();
+ await expect(page.getByText('Время задания:',{exact:false})).toHaveCount(0);
+ await expect(page.getByText('Ручная проверка завершена. Время зафиксировано: 42.0 с.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Начать проверку ToxiCheck'})).toHaveCount(0);
+ expect(actions.find(a=>a.action==='finish_manual')).not.toHaveProperty('external_search_used');
+ await question.selectOption('false');
+ await page.getByRole('button',{name:'Сохранить ответ и продолжить'}).click();
+ await expect(page.getByRole('button',{name:'Начать проверку ToxiCheck'})).toBeVisible();
+ expect(actions.at(-1)).toMatchObject({action:'save_external_search',external_search_used:false});
+ await page.getByRole('button',{name:'Начать проверку ToxiCheck'}).click();
+ await expect(page.getByRole('heading',{name:'Фото полного состава'})).toBeVisible();
+});
+
+test('optional CSI comment is sent with rating when entered',async({page})=>{
+ const state=await mock(page,true);
+ await page.goto('/app/research/tasks/'+enrollment);
+ await page.getByRole('radio',{name:'8',exact:true}).check();
+ await page.getByLabel('Что повлияло на вашу оценку?').fill('Удобно');
+ await page.getByRole('button',{name:'Сохранить оценку'}).click();
+ await expect.poll(()=>state.ratings[0]).toEqual({score:8,optional_comment:'Удобно'});
 });

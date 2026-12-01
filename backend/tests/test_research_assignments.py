@@ -133,12 +133,25 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         for score,status in ((0,200),(0,200),(10,409),(-1,422),(11,422),(2.5,422)):
             r=await self.client.post(path,json={"score":score});self.assertEqual(r.status_code,status,r.text)
         self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.satisfaction"),1)
+        self.assertIsNone(await self.conn.fetchval("SELECT optional_comment FROM research.satisfaction"))
+        self.assertEqual((await self.client.post(path,json={"score":0,"optional_comment":"changed"})).status_code,409)
         # The same participant in another study retains the same number and one rating.
         study=uuid4()
         await self.conn.execute("INSERT INTO research.studies(id,title,instruction,scenario,is_open) VALUES($1,'Other','Read','ocr_quality',true)",study)
         r=await self.client.post("/api/admin/research/enrollments",json={**self.payload,"id":str(uuid4()),"study_id":str(study),"participant_id":self.pid})
         self.assertEqual(r.status_code,200,r.text)
         self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.participants"),1)
+
+    async def test_optional_rating_comment_saved_once(self):
+        for index in (0,1):
+            r=await self.start(index)
+            await self.conn.execute("UPDATE research.runs SET stage='completed' WHERE id=$1",UUID(r.json()["id"]))
+        path="/api/research/enrollments/"+self.eid+"/rating"
+        for _ in range(2):
+            r=await self.client.post(path,json={"score":8,"optional_comment":" Удобно "})
+            self.assertEqual(r.status_code,200,r.text)
+        self.assertEqual(await self.conn.fetchval("SELECT optional_comment FROM research.satisfaction"),"Удобно")
+        self.assertEqual((await self.client.post(path,json={"score":8,"optional_comment":"changed"})).status_code,409)
 
     async def test_barcode_stages_outcomes_retries_and_explicit_interruption(self):
         run=(await self.start()).json();runid=run["id"]
@@ -153,7 +166,7 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         for response,outcome in (
             (BarcodeScanResponse(barcode="12345678",productFound=False),"product_not_found"),
             (BarcodeScanResponse(barcode="12345678",productFound=True),"composition_missing"),
-            (BarcodeScanResponse(barcode="12345678",productFound=True,ingredientsText="вода"),"success"),
+            (BarcodeScanResponse(barcode="12345678",productFound=True,ingredientsText="вода"),"service_error"),
         ):
             id=str(uuid4());r=await self.client.post(path+"/barcode/attempts",json={"id":id})
             self.assertEqual(r.status_code,200,r.text)
@@ -164,6 +177,9 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(r.status_code,200,r.text);self.assertEqual(r.json()["status"],outcome)
                 self.assertEqual(lookup.await_count,1)
             self.assertIsNotNone(r.json()["lookup_ms"])
+            self.assertIs(r.json()["product_found"],response.product_found)
+            self.assertIs(r.json()["analysis_success"],False)
+            self.assertIs(r.json()["ingredients_available"],bool(response.ingredients_text) if response.product_found else None)
         id=str(uuid4());await self.client.post(path+"/barcode/attempts",json={"id":id})
         await self.client.post(path+"/barcode/attempts/"+id+"/finish",json={"outcome":"interrupted"})
         r=await self.client.post(path+"/stage",json={"revision":1,"action":"finish_barcode"})
@@ -171,6 +187,52 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(r.json()["barcode_duration_ms"])
         self.assertEqual(len(r.json()["barcode_attempts"]),4)
         self.assertIsNone(r.json()["manual_duration_ms"]) # Barcode must not fabricate earlier measurements.
+
+    async def test_barcode_timing_excludes_detection_and_keeps_failures_and_legacy_separate(self):
+        run=(await self.start()).json();rid=run["id"];path="/api/research/runs/"+rid+"/barcode/attempts"
+        await self.conn.execute("UPDATE research.runs SET stage='barcode_active',barcode_started_at=now() WHERE id=$1",UUID(rid))
+        async def attempt():
+            bid=uuid4()
+            self.assertEqual((await self.client.post(path,json={"id":str(bid)})).status_code,200)
+            return bid,path+"/"+str(bid)
+        bid,url=await attempt()
+        self.assertEqual((await self.client.post(url+"/timing",json={"app_e2e_ms":3000})).status_code,409)
+        # Controlled server values: 15 s detection and 3 s analysis.
+        await self.conn.execute("""UPDATE research.barcode_attempts SET status='success',barcode='12345678',
+            detected_at=now(),detection_ms=15000,client_detection_ms=15000,lookup_ms=3000,total_ms=18000,
+            finished_at=now(),result='{"analysis":{"verdict":{"title":"Result"}}}'::jsonb WHERE id=$1""",bid)
+        self.assertEqual((await self.client.post(url+"/timing",json={"app_e2e_ms":100})).status_code,422)
+        self.assertEqual((await self.client.post(url+"/timing",json={"failure_response_ms":18000})).status_code,422)
+        for ms,status in ((3000,200),(3000,200),(3001,409)):
+            response=await self.client.post(url+"/timing",json={"app_e2e_ms":ms})
+            self.assertEqual(response.status_code,status,response.text)
+        row=await self.conn.fetchrow("SELECT * FROM research.barcode_attempts WHERE id=$1",bid)
+        self.assertEqual(row["app_e2e_ms"],3000);self.assertEqual(row["client_detection_ms"],15000)
+        self.assertIsNone(row["client_e2e_ms"]);self.assertIsNone(row["failure_response_ms"])
+        self.assertEqual((await self.client.post(url+"/displayed",json={"app_e2e_ms":18000})).status_code,409)
+        bid,url=await attempt()
+        with patch("app.api.routes.research_barcode.ScanService.scan_barcode",AsyncMock(return_value=BarcodeScanResponse(barcode="12345678",productFound=False))):
+            response=await self.client.post(url+"/lookup",json={"barcode":"12345678","client_detection_ms":15000})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()["client_detection_ms"],15000)
+        self.assertEqual((await self.client.post(url+"/timing",json={"app_e2e_ms":3000})).status_code,422)
+        self.assertEqual((await self.client.post(url+"/timing",json={"failure_response_ms":18000})).status_code,200)
+        row=await self.conn.fetchrow("SELECT * FROM research.barcode_attempts WHERE id=$1",bid)
+        self.assertIsNone(row["app_e2e_ms"]);self.assertEqual(row["failure_response_ms"],18000)
+        recovered,recovery_url=await attempt()
+        self.assertEqual((await self.client.post(recovery_url+"/seen",json={})).status_code,409)
+        await self.conn.execute("""UPDATE research.barcode_attempts SET status='success',result='{"analysis":{"verdict":{"title":"Result"}}}'::jsonb WHERE id=$1""",recovered)
+        self.assertEqual((await self.client.post(path.rsplit("/barcode/attempts",1)[0]+"/stage",json={"revision":0,"action":"finish_barcode"})).status_code,409)
+        self.assertEqual((await self.client.post(recovery_url+"/seen",json={})).status_code,200)
+        saved=await self.conn.fetchrow("SELECT * FROM research.barcode_attempts WHERE id=$1",recovered)
+        self.assertIsNotNone(saved["displayed_at"]);self.assertIsNone(saved["app_e2e_ms"])
+        bid,url=await attempt()
+        await self.client.post(url+"/finish",json={"outcome":"no_code"})
+        self.assertEqual((await self.client.post(url+"/displayed",json={"app_e2e_ms":18000})).status_code,200)
+        self.assertEqual((await self.client.post(url+"/timing",json={"failure_response_ms":18000})).status_code,409)
+        row=await self.conn.fetchrow("SELECT * FROM research.barcode_attempts WHERE id=$1",bid)
+        self.assertEqual(row["client_e2e_ms"],18000);self.assertIsNone(row["app_e2e_ms"])
+        self.assertIsNone(row["failure_response_ms"])
 
     async def test_migration_repeat_keeps_data_and_rejects_unassigned_creation(self):
         run=(await self.start()).json()

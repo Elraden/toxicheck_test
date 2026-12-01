@@ -24,7 +24,7 @@ async def migrate(host: str, apply: bool):
             raw = await db.get_raw_connection()
             await db.execute(text('SELECT pg_advisory_xact_lock(873024120)'))
             base = Path(__file__).resolve().parents[2] / 'db/migrations'
-            for name in ('20261030_research.sql','20261125_research_assignments.sql'):
+            for name in ('20261030_research.sql','20261125_research_assignments.sql','20261201_research_barcode_timing.sql','20261201_research_results.sql'):
                 await raw.driver_connection.execute((base/name).read_text(encoding='utf-8'))
         print('Миграция исследования применена. Каталог не изменён.')
     finally:

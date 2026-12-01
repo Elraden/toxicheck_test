@@ -11,6 +11,7 @@ type Enrollment={id:string;study_id:string;study_title:string;scenario:'comparis
 const route=useRoute(),router=useRouter();
 const data=ref<Enrollment|null>(null),error=ref(''),busy=ref(false),score=ref<number|null>(null),consent=ref(false);
 const products=ref<Record<string,string>>({}),codeInputs=ref<Record<string,string>>({});
+const comment=ref('');
 const parsedCodes=(id:string)=>(codeInputs.value[id]||'').split(/[,;\s]+/).filter(Boolean);
 const finished=(t:Assignment)=>['completed','aborted'].includes(t.stage||'');
 async function load(){
@@ -55,7 +56,7 @@ async function open(task:Assignment){
 async function rate(){
  if(score.value===null||!data.value||busy.value)return;
  busy.value=true;error.value='';
- try{await researchWrite('/enrollments/'+data.value.id+'/rating',{score:score.value});data.value.rating=score.value;}
+ try{await researchWrite('/enrollments/'+data.value.id+'/rating',{score:score.value,...(comment.value.trim()?{optional_comment:comment.value.trim()}:{})});data.value.rating=score.value;}
  catch(e){error.value=e instanceof Error?e.message:String(e);}
  finally{busy.value=false;}
 }
@@ -87,6 +88,7 @@ watch(()=>route.params.enrollmentId,()=>void load(),{immediate:true});
     <h2>Насколько вы удовлетворены использованием ToxiCheck?</h2>
     <p>0 — совсем не удовлетворён, 10 — полностью удовлетворён.</p>
     <fieldset class="rating"><legend>Выберите оценку от 0 до 10</legend><label v-for="value in 11" :key="value" :class="{selected:score===value-1}"><input v-model="score" type="radio" name="score" :value="value-1">{{value-1}}</label></fieldset>
+    <label>Что повлияло на вашу оценку?<textarea v-model="comment" maxlength="4000" :disabled="busy" placeholder="Ваш комментарий (необязательно)"></textarea></label>
     <button class="research-primary" :disabled="busy||score===null">Сохранить оценку</button>
    </form>
   </template>

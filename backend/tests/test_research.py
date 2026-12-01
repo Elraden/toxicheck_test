@@ -18,7 +18,7 @@ from app.main import create_app
 from app.schemas.research import StageInput
 from app.services.research_service import transition, normalize_codes
 from app.services.research_storage import decode_photo, store_photo, photo_path
-from app.services.research_export import cell, write_export
+from app.services.research_export import cell, write_export, protocol_rows
 
 
 class ResearchRulesTests(unittest.TestCase):
@@ -27,13 +27,52 @@ class ResearchRulesTests(unittest.TestCase):
         self.run = {'revision': 2, 'stage': 'manual_active', 'exclusions': [{'e_code': 'E202'}],
                     'manual_started_at': self.now - timedelta(seconds=42)}
 
-    def test_manual_finish_requires_all_answers_and_search_response(self):
-        for data in ({'answers': {}}, {'answers': {'E202': 'present'}}, {'answers': {'E211': 'absent'}, 'external_search_used': False}):
+    def test_manual_finish_requires_all_answers_not_search_response(self):
+        for data in ({'answers': {}}, {'answers': {'E211': 'absent'}, 'external_search_used': False}):
             with self.assertRaises(HTTPException):
                 transition(self.run, StageInput(revision=2, action='finish_manual', **data), self.now)
-        result = transition(self.run, StageInput(revision=2, action='finish_manual', answers={'E202': 'unknown'}, external_search_used=False), self.now)
+        result = transition(self.run, StageInput(revision=2, action='finish_manual', answers={'E202': 'unknown'}), self.now)
         self.assertEqual(result['stage'], 'app_ready')
         self.assertEqual(result['manual_duration_ms'], 42000)
+        self.assertIsNone(result['external_search_used'])
+        run = {**self.run, **result, 'scenario': 'comparison'}
+        later = self.now + timedelta(seconds=20)
+        with self.assertRaises(HTTPException):
+            transition(run, StageInput(revision=2, action='start_app'), later)
+        with self.assertRaises(HTTPException):
+            transition(run, StageInput(revision=2, action='save_external_search'), later)
+        for response in (True, False):
+            changes = transition(run, StageInput(revision=2, action='save_external_search', external_search_used=response), later)
+            self.assertEqual(changes, {'external_search_used': response})
+            start = transition({**run, **changes}, StageInput(revision=2, action='start_app'), later)
+            self.assertEqual(start, {'stage': 'app_active', 'app_started_at': later})
+            self.assertEqual({**run, **changes, **start}['manual_duration_ms'], 42000)
+
+    def test_legacy_inline_search_response_remains_supported(self):
+        result = transition(self.run, StageInput(revision=2, action='finish_manual', answers={'E202': 'present'}, external_search_used=False), self.now)
+        self.assertIs(result['external_search_used'], False)
+        self.assertEqual(result['manual_duration_ms'], 42000)
+
+    def test_ocr_finish_does_not_require_or_overwrite_answers(self):
+        attempt_id = uuid4()
+        run = {**self.run, 'stage': 'app_active', 'app_started_at': self.now - timedelta(seconds=12),
+               'manual_answers': {'E202': 'unknown'}, 'app_answers': {'E202': 'absent'}}
+        for required, expected in ((True, 'barcode_ready'), (False, 'labeling')):
+            for answers in ({}, {'E202': 'present'}):
+                changes = transition({**run, 'barcode_required': required}, StageInput(
+                    revision=2, action='finish_app', selected_attempt_id=attempt_id, answers=answers), self.now)
+                self.assertEqual(changes['stage'], expected)
+                self.assertEqual(changes['app_duration_ms'], 12000)
+                self.assertEqual(changes['selected_attempt_id'], attempt_id)
+                self.assertNotIn('app_answers', changes)
+                self.assertNotIn('manual_answers', changes)
+                self.assertNotIn('external_search_used', changes)
+                self.assertEqual({**run, **changes}['app_answers'], {'E202': 'absent'})
+
+    def test_legacy_ocr_draft_does_not_overwrite_answers(self):
+        run = {**self.run, 'stage': 'app_active', 'app_answers': {'E202': 'absent'}}
+        changes = transition(run, StageInput(revision=2, action='save_app', answers={'E202': 'present'}), self.now)
+        self.assertEqual(changes, {})
 
     def test_no_skipping_stages_or_stale_overwrite(self):
         for action in ('start_app', 'annotate', 'finish_app'):
@@ -52,7 +91,11 @@ class ResearchRulesTests(unittest.TestCase):
         self.assertNotIn('manual_duration_ms', result)
 
     def test_abort_never_reopens_completed_session(self):
-        self.assertEqual(transition(self.run, StageInput(revision=2, action='abort'), self.now)['stage'], 'aborted')
+        changes=transition(self.run, StageInput(revision=2, action='abort'), self.now)
+        self.assertEqual(changes['stage'], 'aborted')
+        self.assertEqual(changes['aborted_stage'], 'manual_active')
+        self.assertEqual(changes['manual_duration_ms'],42000)
+        self.assertNotIn('app_duration_ms',changes)
         with self.assertRaises(HTTPException):
             transition({**self.run, 'stage': 'completed'}, StageInput(revision=2, action='abort'), self.now)
 
@@ -73,6 +116,25 @@ class ResearchRulesTests(unittest.TestCase):
                 store_photo(id, b'other')
             with self.assertRaises(ValueError):
                 photo_path('../../secret')
+
+    def test_protocol_export_separates_success_failure_and_unknown_truth(self):
+        run={'id':'r','exclusions':[{'e_code':'E202'},{'e_code':'E211'}],
+             'app_started_at':self.now,'app_finished_at':self.now,'app_duration_ms':100,
+             'selected_attempt_id':'a','validation':{'status':'confirmed','ground_truth_e_codes':['E202']},
+             'attempts':[{'id':'a','status':'success','displayed_at':self.now,'app_e2e_ms':50,
+                          'result':{'analysis':{'matched':[{'code':'E202'}]}}},
+                         {'id':'b','status':'error','app_e2e_ms':80}]}
+        checks,pairs,case=protocol_rows(run)
+        self.assertEqual([x['app_e2e_ms'] for x in checks if x['record_type']=='attempt'],[50,None])
+        self.assertEqual([x['classification'] for x in pairs],['TP','TN','FN',None])
+        self.assertFalse(pairs[2]['include_primary'])
+        self.assertTrue(pairs[2]['include_supplementary'])
+        retry={**run['attempts'][0],'id':'retry'}
+        _,dedup,_=protocol_rows({**run,'attempts':run['attempts']+[retry]})
+        self.assertEqual(sum(pair['include_primary'] for pair in dedup),2)
+        self.assertEqual(sum(pair['include_supplementary'] for pair in dedup),6)
+        _,pairs,_=protocol_rows({**run,'validation':{'status':'unverifiable'}})
+        self.assertTrue(all(x['classification'] is None for x in pairs))
 
     def test_export_formula_safety_and_empty_workbook(self):
         self.assertEqual(cell(' =HYPERLINK("bad")'), "' =HYPERLINK(\"bad\")")

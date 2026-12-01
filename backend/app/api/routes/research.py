@@ -117,10 +117,11 @@ async def analyze_photo(run_id: UUID, payload: AttemptInput, user: Principal = D
             raise HTTPException(409, 'Предыдущая попытка ещё выполняется. Дождитесь её или отметьте как прерванную.')
         if await db.scalar(text('SELECT count(*) FROM research.attempts WHERE run_id=:id'), dict(id=run_id)) >= 20:
             raise HTTPException(422, 'Достигнут лимит попыток для проверки.')
-        await db.execute(text('''INSERT INTO research.attempts(id,run_id,photo_id,status,app_version,pipeline_version,catalog_version,capture_source)
-            VALUES(:id,:run,:photo,'processing',:app,:pipeline,'pending',:source)'''),
+        retry=await db.scalar(text('SELECT id FROM research.attempts WHERE run_id=:id ORDER BY started_at DESC,id DESC LIMIT 1'),dict(id=run_id))
+        await db.execute(text('''INSERT INTO research.attempts(id,run_id,photo_id,status,app_version,pipeline_version,catalog_version,capture_source,retry_of_run_id)
+            VALUES(:id,:run,:photo,'processing',:app,:pipeline,'pending',:source,:retry)'''),
             dict(id=payload.id, run=run_id, photo=payload.photo_id, app=settings.research_app_version,
-                 pipeline=OCR_VERSION, source=payload.capture_source))
+                 pipeline=OCR_VERSION, source=payload.capture_source,retry=retry))
     # The attempt is committed before the expensive operation. A process crash leaves a recoverable record.
     status, error, result, fingerprint = 'error', None, None, 'unavailable'
     try:
@@ -149,6 +150,8 @@ async def analyze_photo(run_id: UUID, payload: AttemptInput, user: Principal = D
                 codes = sorted({item.code.upper() for item in analysis.matched if item.code}) if analysis else []
                 result['app_detected_e_codes'] = codes
                 result['matched_restrictions'] = sorted(set(codes) & {item['e_code'] for item in run['exclusions']})
+                if status=='success' and analysis is None:
+                    status,error='error','Персонализированный анализ не получен.'
     except HTTPException as exc:
         status, error = 'error', str(exc.detail)[:1000]
     except Exception as exc:
