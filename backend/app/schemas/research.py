@@ -29,10 +29,11 @@ class RunInput(Payload):
 
 class StageInput(Payload):
     revision: int = Field(ge=0)
-    action: Literal['start_manual', 'save_manual', 'finish_manual', 'save_external_search', 'start_app', 'save_app', 'finish_app', 'annotate', 'abort', 'start_barcode', 'finish_barcode']
+    action: Literal['start_manual', 'save_manual', 'finish_manual', 'save_external_search', 'start_app', 'save_app', 'finish_app', 'annotate', 'abort', 'start_barcode', 'finish_barcode', 'skip_manual', 'skip_app', 'skip_barcode']
     answers: dict[str, Literal['present', 'absent', 'unknown']] = Field(default_factory=dict, max_length=2000)
     external_search_used: bool | None = None
     selected_attempt_id: UUID | None = None
+    selected_barcode_attempt_id: UUID | None = None
     user_label_text: str = Field(default='', max_length=30000)
     skip_label: bool = False
     reason: str = Field(default='', max_length=1000)

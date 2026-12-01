@@ -212,7 +212,8 @@ async function loadProduct(
 }
 
 function createCompositionProduct(
-  result: CompositionScanResponse
+  result: CompositionScanResponse,
+  requestId: string
 ): Record<string, unknown> {
   const ingredientsText =
     result.ingredientsText?.trim() ?? '';
@@ -229,7 +230,7 @@ function createCompositionProduct(
       allergens: allergensText
     },
     ocr: {
-      request_id: result.requestId ?? crypto.randomUUID(),
+      request_id: requestId,
       tokens: result.tokens ?? [],
       flagged_hazards: result.flaggedHazards ?? [],
       engine_version: result.engineVersion,
@@ -297,6 +298,8 @@ async function submitCompositionImage(
     'Отправляем состав на распознавание...'
   );
 
+  scannerStore.ocrTiming = null;
+  const startedAt = performance.now();
   const result =
     await scanCompositionImage(
       image,
@@ -322,8 +325,10 @@ async function submitCompositionImage(
     return;
   }
 
+  const requestId = result.requestId ?? crypto.randomUUID();
+  scannerStore.ocrTiming = {requestId,startedAt,appE2eMs:null};
   scannerStore.setProductJson(
-    createCompositionProduct(result)
+    createCompositionProduct(result,requestId)
   );
 
   scannerStore.setStatus(

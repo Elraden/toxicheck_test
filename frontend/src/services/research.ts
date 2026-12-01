@@ -6,7 +6,7 @@ export type Study = { id: string; title: string; instruction: string; scenario: 
 export type Answers = Record<string, 'present' | 'absent' | 'unknown'>;
 export type Photo = { id: string; mime_type: string; sha256: string; size_bytes: number; uploaded_at: string };
 export type Attempt = {
-  id: string; photo_id: string; status: string; error: string | null; app_e2e_ms: number | null;
+  id: string; photo_id: string; status: string; error: string | null; app_e2e_ms: number | null; failure_response_ms?: number|null;
   server_processing_ms: number | null; displayed_at: string | null; started_at: string;
   app_version: string; pipeline_version: string; catalog_version: string;
   result?: { raw_ingredient_text: string | null; ingredients_text: string | null; analysis: IngredientAnalysis | null;
@@ -22,6 +22,7 @@ export type ResearchRun = {
   manual_answers?: Answers; app_answers?: Answers; external_search_used: boolean | null;
   manual_started_at: string | null; app_started_at: string | null;
   manual_duration_ms: number | null; app_duration_ms: number | null; selected_attempt_id: string | null;
+  manual_skipped?:boolean;app_skipped?:boolean;barcode_skipped?:boolean;selected_barcode_attempt_id?:string|null;
   user_label_text: string | null; labeling_status: string; error_reason: string | null;
   photos: Photo[]; attempts: Attempt[]; validation?: Validation; audit?: { id: number; event: string; created_at: string; actor_id: string; details: unknown }[];
   case_title?: string; study_title?: string;

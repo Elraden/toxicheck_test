@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   ref,
   watch
@@ -52,6 +53,7 @@ type OcrDiagnostics = {
   allergensText: string;
   confidence: string;
   processingTime: string;
+  appE2e: string;
 };
 
 const scannerStore = useScannerStore();
@@ -283,7 +285,9 @@ const ocrDiagnostics = computed<OcrDiagnostics | null>(() => {
       : `${Math.round(confidence * 100)}%`,
     processingTime: processingTime === null
       ? '—'
-      : `${processingTime} мс`
+      : `${processingTime} мс`,
+    appE2e: scannerStore.ocrTiming?.requestId === getString(ocr,'request_id') && scannerStore.ocrTiming?.appE2eMs != null
+      ? `${(scannerStore.ocrTiming.appE2eMs / 1000).toFixed(2)} с` : 'Нет замера'
   };
 });
 
@@ -389,6 +393,17 @@ async function runAnalysis(): Promise<void> {
     }
   } finally {
     if (!controller.signal.aborted) analysisLoading.value = false;
+  }
+  const timing = scannerStore.ocrTiming;
+  if (!controller.signal.aborted && analysis.value && timing && timing.appE2eMs === null
+      && ocrRecord.value?.status === 'success' && ocrRecord.value.composition_confirmed !== true
+      && timing.requestId === getString(ocrRecord.value,'request_id')) {
+    await nextTick();
+    await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+    if (!controller.signal.aborted && scannerStore.ocrTiming === timing && timing.appE2eMs === null)
+      scannerStore.ocrTiming = {...timing,appE2eMs:Math.round(performance.now()-timing.startedAt)};
+  } else if (!controller.signal.aborted && timing && timing.appE2eMs === null && analysisError.value) {
+    scannerStore.ocrTiming = null;
   }
 }
 
@@ -507,8 +522,12 @@ onBeforeUnmount(() => {
             </div>
 
             <div>
-              <dt>Время</dt>
+              <dt>Время OCR</dt>
               <dd>{{ ocrDiagnostics.processingTime }}</dd>
+            </div>
+            <div>
+              <dt>App E2E</dt>
+              <dd>{{ ocrDiagnostics.appE2e }}</dd>
             </div>
           </dl>
 

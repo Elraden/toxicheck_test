@@ -191,8 +191,10 @@ test('research OCR needs a displayed attempt, not repeated E-additive answers',a
  const attempt={id:'ocr-attempt',status:'success',displayed_at:null,result:{
   raw_ingredient_text:'E216',matched_restrictions:['E216'],analysis:{
    verdict:{title:'Результат анализа',description:'Найдена добавка'},matched:[],unmatched:[]}}};
- run.attempts=[attempt];
+ run.attempts=[{id:'obsolete',status:'error',displayed_at:new Date().toISOString(),error:'Старый результат'},attempt];
  await page.reload();
+ await expect(page.getByText('Старый результат')).toHaveCount(0);
+ await expect(page.getByLabel('Попытка анализа')).toHaveCount(0);
  await expect(page.getByRole('heading',{name:'Результат анализа'})).toBeVisible();
  await expect(finish).toBeDisabled();
  attempt.displayed_at=new Date().toISOString();
@@ -261,4 +263,98 @@ test('optional CSI comment is sent with rating when entered',async({page})=>{
  await page.getByLabel('Что повлияло на вашу оценку?').fill('Удобно');
  await page.getByRole('button',{name:'Сохранить оценку'}).click();
  await expect.poll(()=>state.ratings[0]).toEqual({score:8,optional_comment:'Удобно'});
+});
+
+test('final labeling opens CSI automatically and restart replaces the task',async({page})=>{
+ const run={id:'last-run',participant_id:participant,participant_number:127,enrollment_id:enrollment,
+  stage:'labeling',scenario:'comparison',revision:5,barcode_required:true,exclusions:[{e_code:'E216'}],attempts:[],photos:[]};
+ const data={id:enrollment,study_id:'study',study_title:'Пилот',scenario:'comparison',participant_number:127,
+  tasks:[{id:'task1',position:1,case_id:'case',title:'Хлеб',run_id:'last-run',stage:'labeling'}],rating:null,rating_available:false,exclusions:[{e_code:'E216'}]};
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/api/auth/session')return route.fulfill({json:session});
+  if(path==='/api/research/runs/last-run')return route.fulfill({json:run});
+  if(path.endsWith('/stage')){
+   run.stage='completed';data.tasks[0].stage='completed';data.rating_available=true;
+   return route.fulfill({json:run});
+  }
+  if(path==='/api/research/enrollments/'+enrollment)return route.fulfill({json:data});
+  if(path.endsWith('/rating')){data.rating=route.request().postDataJSON().score;return route.fulfill({json:{saved:true}});}
+  if(path.endsWith('/restart')){
+   Object.assign(data.tasks[0],{case_id:null,title:null,run_id:null,stage:null});data.rating=null;data.rating_available=false;data.exclusions=[];
+   return route.fulfill({json:{enrollment_id:enrollment}});
+  }
+  if(path==='/api/ingredients')return route.fulfill({json:{items:[{id:'a',code:'E216',name:'Пропилпарабен'}],total:1,limit:100,offset:0}});
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/app/research/last-run');
+ await page.getByLabel('Пропустить разметку').check();
+ await page.getByRole('button',{name:'Сохранить и завершить исследование'}).click();
+ await expect(page).toHaveURL('/app/research/tasks/'+enrollment);
+ await expect(page.getByRole('heading',{name:'Насколько вы удовлетворены использованием ToxiCheck?'})).toBeVisible();
+ await page.getByRole('radio',{name:'8',exact:true}).check();
+ await page.getByRole('button',{name:'Сохранить оценку'}).click();
+ await expect(page.getByText('Ваша оценка удовлетворённости: 8 из 10.',{exact:false})).toBeVisible();
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:'Пройти заново'}).click();
+ await expect(page.getByRole('textbox',{name:'Название товара'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Сохранить оценку'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Начать задание'})).toBeDisabled();
+});
+
+test('research rotates the actual OCR input, permits replacement and displays E2E',async({page})=>{
+ const run={id:'photo-run',participant_id:participant,participant_number:127,enrollment_id:enrollment,
+  stage:'app_active',scenario:'comparison',revision:2,barcode_required:true,app_started_at:new Date().toISOString(),
+  exclusions:[{e_code:'E216'}],attempts:[],photos:[],barcode_attempts:[],manual_answers:{}};
+ const submitted=[];
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/api/auth/session')return route.fulfill({json:session});
+  if(path==='/api/research/runs/photo-run')return route.fulfill({json:run});
+  if(path.endsWith('/photos')){const body=route.request().postDataJSON();submitted.push(body);return route.fulfill({json:{id:body.id}});}
+  if(path.endsWith('/attempts')){const body=route.request().postDataJSON();return route.fulfill({json:{id:body.id,status:'success',displayed_at:null,app_e2e_ms:null,result:{raw_ingredient_text:'E216',matched_restrictions:[],analysis:{verdict:{title:'Готово',description:'Результат'},matched:[],unmatched:[]}}}});}
+  if(path.endsWith('/displayed'))return route.fulfill({json:{saved:true}});
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/app/research/photo-run');
+ const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=80;c.height=40;return c.toDataURL('image/png').split(',')[1];});
+ const input=page.locator('input[type=file]:not([capture])');
+ await input.setInputFiles({name:'label.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+ await page.getByRole('button',{name:'Повернуть вправо'}).click();
+ await expect.poll(()=>page.locator('img.research-photo').evaluate(i=>[i.naturalWidth,i.naturalHeight])).toEqual([40,80]);
+ await page.getByRole('button',{name:'Распознать состав'}).click();
+ await expect(page.getByText(/App E2E: \d/)).toBeVisible();
+ expect(submitted[0].image_base64).toMatch(/^data:image\/jpeg;base64,/);
+ await page.getByRole('button',{name:'Заменить фото'}).waitFor({state:'visible'});
+ await expect(page.getByRole('button',{name:'Заменить фото'})).toBeEnabled();
+ await input.setInputFiles({name:'label.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+ await expect.poll(()=>page.locator('img.research-photo').evaluate(i=>[i.naturalWidth,i.naturalHeight])).toEqual([80,40]);
+ await expect(page.getByText(/App E2E: \d/)).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Завершить проверку и остановить таймер'})).toBeDisabled();
+});
+
+test('ordinary OCR diagnostic measures the final personalized result, not only OCR processing',async({page})=>{
+ let analysisRequests=0;
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/api/auth/session')return route.fulfill({json:session});
+  if(path.startsWith('/api/preferences/'))return route.fulfill({json:{excludedIngredientIds:[],revision:0,localImported:true,unresolvedIds:[]}});
+  if(path==='/api/scan/composition')return route.fulfill({json:{status:'success',requestId:'timing-test',captureSource:'gallery',
+   recognizedText:'Состав: вода',ingredientsText:'вода',processingTimeMs:123,tokens:['вода']}});
+  if(path==='/api/analysis'){
+   analysisRequests++;
+   return route.fulfill({json:{verdict:{level:'neutral',title:'Анализ готов',description:'Нет предупреждений',reasons:[]},matched:[],unmatched:[],tokens:['вода']}});
+  }
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/app/scan');
+ await page.getByRole('button',{name:'Состав',exact:true}).click();
+ const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=80;c.height=40;return c.toDataURL('image/png').split(',')[1];});
+ await page.locator('input[type=file]:not([capture])').setInputFiles({name:'label.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+ await page.getByRole('button',{name:'Распознать состав',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Анализ готов'})).toBeVisible();
+ await page.getByText('Диагностика OCR',{exact:true}).first().click();
+ await expect(page.locator('.ocr-debug__meta')).toContainText('123 мс');
+ await expect(page.locator('.ocr-debug__meta')).toContainText(/App E2E\s*\d+\.\d{2} с/);
+ expect(analysisRequests).toBeGreaterThan(0);
 });

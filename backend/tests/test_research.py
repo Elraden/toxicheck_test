@@ -121,20 +121,71 @@ class ResearchRulesTests(unittest.TestCase):
         run={'id':'r','exclusions':[{'e_code':'E202'},{'e_code':'E211'}],
              'app_started_at':self.now,'app_finished_at':self.now,'app_duration_ms':100,
              'selected_attempt_id':'a','validation':{'status':'confirmed','ground_truth_e_codes':['E202']},
-             'attempts':[{'id':'a','status':'success','displayed_at':self.now,'app_e2e_ms':50,
-                          'result':{'analysis':{'matched':[{'code':'E202'}]}}},
-                         {'id':'b','status':'error','app_e2e_ms':80}]}
+             'photos':[{'id':'p1'},{'id':'p2'}],
+             'attempts':[{'id':'b','photo_id':'p1','status':'error','app_e2e_ms':80},
+                         {'id':'a','photo_id':'p2','status':'success','displayed_at':self.now,'app_e2e_ms':50,
+                          'result':{'analysis':{'matched':[{'code':'E202'}]}}}]}
         checks,pairs,case=protocol_rows(run)
-        self.assertEqual([x['app_e2e_ms'] for x in checks if x['record_type']=='attempt'],[50,None])
-        self.assertEqual([x['classification'] for x in pairs],['TP','TN','FN',None])
-        self.assertFalse(pairs[2]['include_primary'])
-        self.assertTrue(pairs[2]['include_supplementary'])
-        retry={**run['attempts'][0],'id':'retry'}
-        _,dedup,_=protocol_rows({**run,'attempts':run['attempts']+[retry]})
-        self.assertEqual(sum(pair['include_primary'] for pair in dedup),2)
-        self.assertEqual(sum(pair['include_supplementary'] for pair in dedup),6)
+        self.assertEqual(len(checks),1)
+        self.assertEqual(checks[0]['app_e2e_ms'],50)
+        self.assertEqual(checks[0]['task_duration_ms'],100)
+        self.assertEqual(case['photo_ids'],['p2'])
+        self.assertEqual([x['classification'] for x in pairs],['TP','TN'])
+        self.assertTrue(all(x['include_primary'] and x['include_supplementary'] for x in pairs))
+        failed={**run,'selected_attempt_id':'b','attempts':list(reversed(run['attempts']))}
+        checks,pairs,case=protocol_rows(failed)
+        self.assertEqual(len(checks),1)
+        self.assertEqual(checks[0]['status'],'failed')
+        self.assertIsNone(checks[0]['app_e2e_ms'])
+        self.assertEqual(checks[0]['failure_response_ms'],80)
+        self.assertEqual([x['classification'] for x in pairs],['FN',None])
+        self.assertFalse(any(x['include_primary'] for x in pairs))
+        self.assertEqual(sum(x['include_supplementary'] for x in pairs),1)
+        self.assertEqual(case['photo_ids'],['p1'])
         _,pairs,_=protocol_rows({**run,'validation':{'status':'unverifiable'}})
         self.assertTrue(all(x['classification'] is None for x in pairs))
+
+    def test_barcode_final_result_and_skipped_or_interrupted_quality(self):
+        run={'id':'r','exclusions':[{'e_code':'E202'}],
+             'manual_skipped':True,'app_skipped':True,'barcode_started_at':self.now,'barcode_finished_at':self.now,
+             'validation':{'status':'confirmed','ground_truth_e_codes':['E202']},
+             'barcode_attempts':[{'id':'old','status':'success','displayed_at':self.now,'app_e2e_ms':50,
+                                  'result':{'analysis':{'matched':[{'code':'E202'}]}}},
+                                 {'id':'final','status':'success','displayed_at':self.now,'app_e2e_ms':75,
+                                  'result':{'analysis':{'matched':[],'tokens':[]}}}],
+             'selected_barcode_attempt_id':'final'}
+        checks,pairs,_=protocol_rows(run)
+        self.assertEqual([r['status'] for r in checks],['skipped','skipped','success'])
+        self.assertIsNone(checks[0]['task_duration_ms'])
+        self.assertEqual(checks[-1]['app_e2e_ms'],75)
+        self.assertEqual(len(pairs),2)
+        self.assertEqual(pairs[-1]['classification'],'FN')
+        self.assertFalse(pairs[0]['include_supplementary'])
+        checks,pairs,_=protocol_rows({**run,'stage':'aborted','aborted_stage':'barcode_active'})
+        self.assertEqual(checks[-1]['status'],'interrupted')
+        self.assertIsNone(checks[-1]['app_e2e_ms'])
+        self.assertFalse(any(p['include_supplementary'] for p in pairs))
+        unavailable={**run,'barcode_attempts':[{'id':'final','status':'product_not_found','product_found':False}]}
+        checks,pairs,_=protocol_rows(unavailable)
+        self.assertEqual(checks[-1]['status'],'no_data')
+        self.assertEqual(checks[-1]['failure_kind'],'unavailable_data')
+        self.assertFalse(any(p['include_supplementary'] for p in pairs))
+
+    def test_export_contains_only_final_attempt_and_photo(self):
+        run={'id':'r','attempts':[{'id':'obsolete-attempt','photo_id':'obsolete-photo','status':'error'},
+                                  {'id':'current-attempt','photo_id':'current-photo','status':'success','retry_of_run_id':'obsolete-attempt'}],
+             'selected_attempt_id':'current-attempt','photos':[{'id':'obsolete-photo'},{'id':'current-photo'}],
+             'audit':[{'event':'attempt_recovered_without_new_timing','details':{'attempt_id':'obsolete-attempt'}}],
+             'validation':None}
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'export.zip'
+            write_export(path,[run],[],False,False)
+            with ZipFile(path) as archive:
+                for name in ('data.json','experiment.json','attempts.csv','photos.csv','audit.csv','cases.csv','checks.csv'):
+                    content=archive.read(name).decode('utf-8-sig')
+                    self.assertNotIn('obsolete-attempt',content)
+                    self.assertNotIn('obsolete-photo',content)
+                self.assertIn('current-attempt',archive.read('experiment.json').decode())
 
     def test_export_formula_safety_and_empty_workbook(self):
         self.assertEqual(cell(' =HYPERLINK("bad")'), "' =HYPERLINK(\"bad\")")

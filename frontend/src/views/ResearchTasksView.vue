@@ -79,6 +79,18 @@ async function open(task:Assignment){
  }catch(e){error.value=e instanceof Error?e.message:String(e);}
  finally{busy.value=false;}
 }
+async function restart(task:Assignment){
+ if(!task.run_id||busy.value||!finished(task)||!window.confirm('Пройти задание заново? Предыдущие результаты и оценка будут заменены.'))return;
+ busy.value=true;error.value='';
+ try{
+  await researchWrite('/runs/'+task.run_id+'/restart');
+  delete products.value[task.id];delete selectedCodes.value[task.id];
+  consent.value=false;score.value=null;comment.value='';
+ }catch(e){error.value=e instanceof Error?e.message:String(e);busy.value=false;return;}
+ busy.value=false;
+ await load();
+ window.scrollTo({top:0});
+}
 async function rate(){
  if(score.value===null||!data.value||busy.value)return;
  busy.value=true;error.value='';
@@ -97,6 +109,14 @@ watch(()=>route.params.enrollmentId,()=>void load(),{immediate:true});
   <template v-if="data">
    <p class="research-tag">Участник P-{{String(data.participant_number).padStart(6,'0')}}</p>
    <p>Завершено заданий: {{data.tasks.filter(t=>t.stage==='completed').length}} из {{data.tasks.length}}. Прервано: {{data.tasks.filter(t=>t.stage==='aborted').length}}.</p>
+   <section v-if="data.rating!==null" class="research-card"><h2>Спасибо!</h2><p>Ваша оценка удовлетворённости: {{data.rating}} из 10. Она сохранена один раз для вашего номера участника.</p></section>
+   <form v-else-if="data.rating_available" class="research-card" @submit.prevent="rate">
+    <h2>Насколько вы удовлетворены использованием ToxiCheck?</h2>
+    <p>0 — совсем не удовлетворён, 10 — полностью удовлетворён.</p>
+    <fieldset class="rating"><legend>Выберите оценку от 0 до 10</legend><label v-for="value in 11" :key="value" :class="{selected:score===value-1}"><input v-model="score" type="radio" name="score" :value="value-1">{{value-1}}</label></fieldset>
+    <label>Что повлияло на вашу оценку?<textarea v-model="comment" maxlength="4000" :disabled="busy" placeholder="Ваш комментарий (необязательно)"></textarea></label>
+    <button class="research-primary" :disabled="busy||score===null">Сохранить оценку</button>
+   </form>
    <p v-if="data.exclusions.length">Выбранные E-добавки: {{data.exclusions.map(x=>x.e_code).join(', ')}}.</p>
    <p v-else>Для нового задания выберите товар и E-добавки. Выбор сохранится на весь запуск.</p>
    <label v-if="data.tasks.some(t=>!t.run_id)" class="research-check"><input v-model="consent" type="checkbox">Согласен на сохранение фотографий этикеток, ответов и времени выполнения для исследования. Не фотографируйте личные документы и людей.</label>
@@ -109,16 +129,9 @@ watch(()=>route.params.enrollmentId,()=>void load(),{immediate:true});
      <div v-if="catalogError" class="research-error" role="alert">Не удалось загрузить справочник. {{catalogError}} <button :disabled="catalogLoading||busy" @click="loadAdditives">Повторить загрузку</button></div>
      <p>Для сравнительного исследования выберите хотя бы одну добавку. Исключения профиля не изменятся.</p>
     </div>
-    <button class="research-primary" :disabled="busy||(!task.run_id&&(!consent||data.tasks.slice(0,index).some(t=>!finished(t))||(task.case_id===null&&(!catalogLoaded||!products[task.id]?.trim()||(data.scenario==='comparison'&&!parsedCodes(task.id).length)))))" @click="open(task)">{{finished(task)?'Посмотреть':task.run_id?'Продолжить':'Начать задание'}}</button>
+    <div class="research-actions"><button class="research-primary" :disabled="busy||(!task.run_id&&(!consent||data.tasks.slice(0,index).some(t=>!finished(t))||(task.case_id===null&&(!catalogLoaded||!products[task.id]?.trim()||(data.scenario==='comparison'&&!parsedCodes(task.id).length)))))" @click="open(task)">{{finished(task)?'Посмотреть':task.run_id?'Продолжить':'Начать задание'}}</button><button v-if="finished(task)&&task.run_id" :disabled="busy" @click="restart(task)">Пройти заново</button></div>
    </article>
-   <section v-if="data.rating!==null" class="research-card"><h2>Спасибо!</h2><p>Ваша оценка удовлетворённости: {{data.rating}} из 10. Она сохранена один раз для вашего номера участника.</p></section>
-   <form v-else-if="data.rating_available" class="research-card" @submit.prevent="rate">
-    <h2>Насколько вы удовлетворены использованием ToxiCheck?</h2>
-    <p>0 — совсем не удовлетворён, 10 — полностью удовлетворён.</p>
-    <fieldset class="rating"><legend>Выберите оценку от 0 до 10</legend><label v-for="value in 11" :key="value" :class="{selected:score===value-1}"><input v-model="score" type="radio" name="score" :value="value-1">{{value-1}}</label></fieldset>
-    <label>Что повлияло на вашу оценку?<textarea v-model="comment" maxlength="4000" :disabled="busy" placeholder="Ваш комментарий (необязательно)"></textarea></label>
-    <button class="research-primary" :disabled="busy||score===null">Сохранить оценку</button>
-   </form>
+
   </template>
  </section>
 </template>

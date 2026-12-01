@@ -1,22 +1,26 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
+import { RotateCcw, RotateCw } from 'lucide-vue-next';
+import { prepareLabelImage } from '@/services/imageOrientation';
 import { request } from '@/services/http';
 import { ensureGuestSession } from '@/services/userSession';
 import { getIngredient, type IngredientDetail } from '@/services/backendApi';
 import { rulePresentation } from '@/services/ingredientPresentation';
 import ResearchBarcode from '@/components/ResearchBarcode.vue';
 import ResearchAnswers from '@/components/ResearchAnswers.vue';
-import { researchWrite, photoUrl, fileData, duration, stageNames, attemptNames, type Answers, type Attempt, type ResearchRun } from '@/services/research';
+import { researchWrite, photoUrl, fileData, duration, stageNames, type Answers, type Attempt, type ResearchRun } from '@/services/research';
 import '@/research.css';
 
-const route = useRoute();
+const route = useRoute(), router = useRouter();
 const runId = computed(() => String(route.params.runId));
 const run = ref<ResearchRun | null>(null), answers = ref<Answers>({}), external = ref('');
 const busy = ref(false), saving = ref(false), error = ref(''), notice = ref('');
 const barcodeBusy = ref(false);
 const label = ref(''), skip = ref(false), selectedAttempt = ref('');
-const photo = ref(''), selectedFile = ref(''), fileInput = ref<HTMLInputElement | null>(null);
+const photo = ref(''), selectedFile = ref(''), fileInput = ref<HTMLInputElement | null>(null), galleryInput = ref<HTMLInputElement | null>(null);
+const preparingPhoto = ref(false);
+let originalPhoto = '', rotation = 0, photoVersion = 0;
 const photoId = ref<string | null>(null), attemptId = ref<string | null>(null), pendingTiming = ref<{ id: string; ms: number } | null>(null);
 const now = ref(Date.now()), source = ref<'native_camera' | 'file'>('file');
 const details = ref<Record<string, IngredientDetail>>({}), detailError = ref('');
@@ -30,8 +34,14 @@ const clock = computed(() => {
   return start ? duration(Math.max(0, now.value - Date.parse(start))) : '0 с';
 });
 const chosen = computed(() => run.value?.attempts.find(item => item.id === selectedAttempt.value));
+const labelingPhotos = computed(() => {
+  const photos=run.value?.photos||[];
+  const accepted=run.value?.attempts.find(a=>a.id===run.value?.selected_attempt_id)||run.value?.attempts.at(-1);
+  return accepted ? photos.filter(p=>p.id===accepted.photo_id) : photos.slice(-1);
+});
+const ocrProcessing = computed(() => run.value?.attempts.some(a=>a.status==='processing'));
 const answered = computed(() => codes.value.every(code => answers.value[code]));
-const searchPending = computed(() => run.value?.stage === 'app_ready' && run.value.scenario === 'comparison' && run.value.external_search_used == null);
+const searchPending = computed(() => run.value?.stage === 'app_ready' && run.value.scenario === 'comparison' && !run.value.manual_skipped && run.value.external_search_used == null);
 const step = computed(() => {
   const stage = run.value?.stage || '';
   if(searchPending.value)return 'Дополнительный вопрос · Ручная проверка';
@@ -48,7 +58,7 @@ async function load() {
     run.value = value;
     answers.value = { ...(value.stage === 'manual_active' ? value.manual_answers : {}) };
     external.value = value.external_search_used == null ? '' : String(value.external_search_used);
-    selectedAttempt.value = value.selected_attempt_id || value.attempts.at(-1)?.id || '';
+    selectedAttempt.value = value.stage==='app_active' ? value.attempts.at(-1)?.id || '' : value.selected_attempt_id || value.attempts.at(-1)?.id || '';
     label.value = value.user_label_text || '';
     dirty = false;
   } catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось открыть проверку'; }
@@ -84,6 +94,7 @@ function saveDraft(): Promise<void> {
 }
 async function stage(action: string): Promise<boolean> {
   if (!run.value || busy.value) return false;
+  if (action.startsWith('skip_') && !window.confirm('Пропустить этот этап? Его время не будет измерено.')) return false;
   busy.value = true; error.value = ''; clearTimeout(draftTimer);
   try {
     // The final Manual request saves the current answers and stops the timer
@@ -97,13 +108,19 @@ async function stage(action: string): Promise<boolean> {
       revision: run.value.revision, action,
       ...(run.value.stage === 'manual_active' ? { answers: answers.value } : {}),
       ...(action === 'save_external_search' ? { external_search_used: external.value === 'true' } : {}),
-      selected_attempt_id: selectedAttempt.value || null, user_label_text: label.value, skip_label: skip.value,
+      selected_attempt_id: selectedAttempt.value || null,
+      ...(action==='finish_barcode' ? {selected_barcode_attempt_id:run.value.barcode_attempts?.at(-1)?.id||null} : {}),
+      user_label_text: label.value, skip_label: skip.value,
       reason: action === 'abort' ? 'Участник завершил проверку досрочно' : ''
     });
     answers.value = { ...(run.value.stage === 'manual_active' ? run.value.manual_answers : {}) };
     dirty = false;
     external.value = run.value.external_search_used == null ? '' : String(run.value.external_search_used);
-    notice.value = ''; if(action !== 'start_barcode') window.scrollTo({ top: 0, behavior: 'smooth' });
+    notice.value = '';
+    if (['completed','aborted'].includes(run.value.stage) && run.value.enrollment_id) {
+      await router.replace({name:'research-tasks',params:{enrollmentId:run.value.enrollment_id}});
+      window.scrollTo({top:0});
+    } else if(action !== 'start_barcode') window.scrollTo({ top: 0, behavior: 'smooth' });
     return true;
   } catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось сохранить этап'; return false; }
   finally { busy.value = false; }
@@ -112,16 +129,45 @@ async function beginBarcode(): Promise<boolean> {
   if(run.value?.stage === 'barcode_active')return true;
   return run.value?.stage === 'barcode_ready' ? stage('start_barcode') : false;
 }
-async function selectFile(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0];
-  if (!file) return;
-  error.value = '';
+async function selectFile(event: Event, captureSource: 'native_camera' | 'file') {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || busy.value || pendingTiming.value || preparingPhoto.value || ocrProcessing.value) return;
+  const version = ++photoVersion;
+  preparingPhoto.value = true; error.value = '';
   try {
-    photo.value = await fileData(file); selectedFile.value = file.name;
-    photoId.value = null; attemptId.value = null;
-  } catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось открыть фото'; }
+    const image = await fileData(file);
+    if (version !== photoVersion) return;
+    originalPhoto = image; rotation = 0;
+    photo.value = image; selectedFile.value = file.name; source.value = captureSource;
+    photoId.value = null; attemptId.value = null; selectedAttempt.value=''; notice.value='';
+  } catch (e) { if(version === photoVersion) error.value = e instanceof Error ? e.message : 'Не удалось открыть фото'; }
+  finally { if(version === photoVersion) preparingPhoto.value = false; }
 }
-function camera() { source.value = 'native_camera'; fileInput.value?.click(); }
+async function rotatePhoto(turns: number) {
+  if (!originalPhoto || busy.value || pendingTiming.value || preparingPhoto.value || ocrProcessing.value) return;
+  const version = ++photoVersion, nextRotation = rotation + turns;
+  preparingPhoto.value = true; error.value = '';
+  try {
+    const image = nextRotation % 4 === 0 ? originalPhoto : await prepareLabelImage(originalPhoto, nextRotation);
+    if (version !== photoVersion) return;
+    rotation = nextRotation; photo.value = image;
+    photoId.value = null; attemptId.value = null; selectedAttempt.value=''; notice.value='';
+  } catch (e) { if(version === photoVersion) error.value = e instanceof Error ? e.message : 'Не удалось повернуть фото'; }
+  finally { if(version === photoVersion) preparingPhoto.value = false; }
+}
+function camera() { fileInput.value?.click(); }
+async function restart() {
+  if (!run.value?.enrollment_id || busy.value || !window.confirm('Пройти задание заново? Предыдущие результаты и оценка будут заменены.')) return;
+  busy.value = true; error.value = '';
+  try {
+    const result = await researchWrite<{enrollment_id:string}>(`/runs/${runId.value}/restart`);
+    await router.replace({name:'research-tasks',params:{enrollmentId:result.enrollment_id}});
+    window.scrollTo({top:0});
+  } catch(e) { error.value = e instanceof Error ? e.message : 'Не удалось перезапустить задание'; }
+  finally { busy.value = false; }
+}
 async function sendTiming() {
   if (!pendingTiming.value) return;
   await researchWrite(`/runs/${runId.value}/attempts/${pendingTiming.value.id}/displayed`, { app_e2e_ms: pendingTiming.value.ms });
@@ -135,7 +181,7 @@ async function retryTiming() {
   finally { busy.value = false; }
 }
 async function analyze() {
-  if (!run.value || !photo.value || busy.value) return;
+  if (!run.value || !photo.value || busy.value || preparingPhoto.value || pendingTiming.value || ocrProcessing.value) return;
   busy.value = true; error.value = '';
   // Authorize before the measurement. Then count upload, processing and result rendering.
   try {
@@ -145,6 +191,7 @@ async function analyze() {
     if (dirty) throw new Error('Сначала сохраните ответы перед анализом.');
     await ensureGuestSession();
     const freshAttempt = !attemptId.value;
+    selectedAttempt.value=''; notice.value='';
     const start = performance.now();
     photoId.value ||= crypto.randomUUID();
     await researchWrite(`/runs/${runId.value}/photos`, { id: photoId.value, image_base64: photo.value });
@@ -160,13 +207,13 @@ async function analyze() {
       pendingTiming.value = { id: result.id, ms: Math.round(performance.now() - start) };
       await sendTiming();
     }
-    notice.value = result.result?.analysis ? 'Результат сохранён. Изучите состав и персональные предупреждения.' : 'Попытка сохранена. Можно повторить анализ или завершить проверку.';
+    notice.value = result.status==='success' && result.result?.analysis ? 'Изучите состав и персональные предупреждения. При завершении будет принят этот результат.' : 'Не получен готовый результат. Можно повторить анализ или завершить проверку с ошибкой.';
   } catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось выполнить анализ. Загрузите состояние проверки перед повтором.'; }
   finally { busy.value = false; }
 }
 async function recover(attempt: Attempt) {
   busy.value = true; error.value = '';
-  try { run.value = await researchWrite<ResearchRun>(`/runs/${runId.value}/attempts/${attempt.id}/recover`); }
+  try { run.value = await researchWrite<ResearchRun>(`/runs/${runId.value}/attempts/${attempt.id}/recover`); selectedAttempt.value=run.value.attempts.at(-1)?.id||''; }
   catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось восстановить'; }
   finally { busy.value = false; }
 }
@@ -175,8 +222,12 @@ async function ingredient(id: string) {
   try { details.value[id] = await getIngredient(id); }
   catch { detailError.value = 'Не удалось загрузить описание ингредиента. Попробуйте раскрыть карточку снова.'; }
 }
-watch(runId, load, { immediate: true });
-onBeforeUnmount(() => { clearInterval(ticker); clearTimeout(draftTimer); });
+watch(runId, () => {
+  photoVersion++; originalPhoto = ''; rotation = 0; photo.value = ''; selectedFile.value = '';
+  photoId.value = null; attemptId.value = null; pendingTiming.value = null; preparingPhoto.value = false;
+  void load();
+}, { immediate: true });
+onBeforeUnmount(() => { photoVersion++; clearInterval(ticker); clearTimeout(draftTimer); });
 </script>
 <template>
   <section class="research-shell">
@@ -191,7 +242,8 @@ onBeforeUnmount(() => { clearInterval(ticker); clearTimeout(draftTimer); });
         <p v-if="run.stage==='barcode_ready'">Теперь отдельно проверьте штрихкод того же товара. Таймер начнётся при нажатии «Начать сканирование штрихкода».</p>
         <p v-if="run.stage==='barcode_active'&&run.barcode_started_at" class="research-timer">Время этапа: {{duration(Math.max(0,now-Date.parse(run.barcode_started_at)))}}</p>
         <ResearchBarcode :run-id="run.id" :attempts="run.barcode_attempts||[]" :begin="beginBarcode" @updated="load" @busy-change="barcodeBusy=$event" />
-        <button v-if="run.stage==='barcode_active'" class="research-primary" :disabled="busy||barcodeBusy||!run.barcode_attempts?.length||run.barcode_attempts.some(a=>['scanning','lookup'].includes(a.status)||(a.status==='success'&&!a.displayed_at))" @click="stage('finish_barcode')">Завершить Barcode и перейти к разметке</button>
+        <button v-if="run.stage==='barcode_ready'" :disabled="busy||barcodeBusy" @click="stage('skip_barcode')">Пропустить проверку штрихкода</button>
+        <button v-if="run.stage==='barcode_active'" class="research-primary" :disabled="busy||barcodeBusy||!run.barcode_attempts?.length||run.barcode_attempts.some(a=>['scanning','lookup'].includes(a.status))||(run.barcode_attempts.at(-1)?.status==='success'&&!run.barcode_attempts.at(-1)?.displayed_at)" @click="stage('finish_barcode')">Завершить Barcode и перейти к разметке</button>
       </template>
       <p v-if="active" class="research-timer">Время задания: {{ clock }}</p>
       <p class="muted" v-if="active">Таймер продолжает идти при поиске в интернете и переходе в другую вкладку. Точное время фиксируется при завершении на сервере.</p>
@@ -207,22 +259,34 @@ onBeforeUnmount(() => { clearInterval(ticker); clearTimeout(draftTimer); });
           <p>Изучите полный состав на упаковке. Обратите внимание на незнакомые ингредиенты и определите, присутствуют ли выбранные E-добавки, в том числе под альтернативными названиями.</p>
           <p>При необходимости используйте поиск в интернете и справочники. Не используйте автоматические анализаторы состава.</p>
           <button class="research-primary" :disabled="busy" @click="stage('start_manual')">Начать ручную проверку</button>
+          <button :disabled="busy" @click="stage('skip_manual')">Пропустить ручную проверку</button>
         </template>
-        <template v-else><p>Теперь проверьте {{ run.scenario === 'comparison' ? 'тот же продукт' : 'продукт' }} через ToxiCheck. После распознавания изучите полный результат, включая ингредиенты и предупреждения.</p><button class="research-primary" :disabled="busy" @click="stage('start_app')">Начать проверку ToxiCheck</button></template>
+        <template v-else><p>Теперь проверьте {{ run.scenario === 'comparison' ? 'тот же продукт' : 'продукт' }} через ToxiCheck. После распознавания изучите полный результат, включая ингредиенты и предупреждения.</p><button class="research-primary" :disabled="busy" @click="stage('start_app')">Начать проверку ToxiCheck</button><button :disabled="busy" @click="stage('skip_app')">Пропустить проверку OCR</button></template>
       </div>
       <section v-if="run.stage === 'app_active'" class="research-card">
         <h2>Фото полного состава</h2><p>Снимите этикетку целиком и убедитесь, что текст читается. Снимок сохранится для проверки командой.</p>
-        <div class="research-actions"><button :disabled="busy" @click="camera">Сфотографировать</button><label>Выбрать фото<input type="file" accept="image/jpeg,image/png,image/webp" :disabled="busy" @change="source = 'file'; selectFile($event)"></label></div>
-        <input ref="fileInput" type="file" accept="image/*" capture="environment" hidden @change="selectFile">
+        <div class="research-actions">
+          <button :disabled="busy || preparingPhoto || !!pendingTiming || ocrProcessing" @click="camera">{{photo?'Переснять фото':'Сфотографировать'}}</button>
+          <button :disabled="busy || preparingPhoto || !!pendingTiming || ocrProcessing" @click="galleryInput?.click()">{{photo?'Заменить фото':'Выбрать фото'}}</button>
+        </div>
+        <input ref="galleryInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="selectFile($event,'file')">
+        <input ref="fileInput" type="file" accept="image/*" capture="environment" hidden @change="selectFile($event,'native_camera')">
         <img v-if="photo" :src="photo" class="research-photo" :alt="selectedFile">
-        <button v-if="photo" class="research-primary" :disabled="busy || !!pendingTiming" @click="analyze">Распознать состав</button>
-        <div v-if="run.attempts.length" class="research-form">
-          <label>Попытка анализа<select v-model="selectedAttempt"><option v-for="(item, index) in run.attempts" :key="item.id" :value="item.id">{{ index + 1 }} · {{ attemptNames[item.status] }}</option></select></label>
+        <img v-else-if="chosen?.photo_id" :src="photoUrl(run.id,chosen.photo_id)" class="research-photo" alt="Фото текущего результата">
+        <p v-if="preparingPhoto" role="status">Подготавливаем фото…</p>
+        <div v-if="photo" class="research-actions" role="group" aria-label="Поворот фото">
+          <button type="button" :disabled="busy || preparingPhoto || !!pendingTiming || ocrProcessing" aria-label="Повернуть влево" title="Повернуть влево" @click="rotatePhoto(-1)"><RotateCcw :size="22" /></button>
+          <button type="button" :disabled="busy || preparingPhoto || !!pendingTiming || ocrProcessing" aria-label="Повернуть вправо" title="Повернуть вправо" @click="rotatePhoto(1)"><RotateCw :size="22" /></button>
+        </div>
+        <button v-if="photo" class="research-primary" :disabled="busy || preparingPhoto || !!pendingTiming || ocrProcessing" @click="analyze">Распознать состав</button>
+        <div v-if="chosen" class="research-form">
+          <h2>Текущий результат OCR</h2>
           <template v-if="chosen">
+            <p v-if="chosen.status==='success' && chosen.result?.analysis" class="research-note" role="status">App E2E: {{duration(chosen.app_e2e_ms ?? (pendingTiming?.id===chosen.id ? pendingTiming.ms : null))}}</p>
             <p v-if="chosen.error" class="research-note">{{ chosen.error }}</p>
             <button v-if="!chosen.displayed_at && !pendingTiming" :disabled="busy" @click="recover(chosen)">{{ chosen.status === 'processing' ? 'Прервать зависшую попытку' : 'Продолжить с сохранённым результатом' }}</button>
             <p v-if="chosen.status === 'processing'" class="muted">После потери связи обновите состояние. Если обработка не завершилась, прервите попытку перед повтором.</p>
-            <template v-if="chosen.result?.analysis">
+            <template v-if="chosen.status==='success' && chosen.result?.analysis">
               <h2>{{ chosen.result.analysis.verdict.title }}</h2><p>{{ chosen.result.analysis.verdict.description }}</p>
               <p v-if="chosen.result.matched_restrictions.length" class="research-error">Найдены ингредиенты из ваших исключений: {{ chosen.result.matched_restrictions.join(', ') }}</p>
               <details v-for="item in chosen.result.analysis.matched" :key="`${item.ingredient_id}-${item.raw_text}`" @toggle="($event.target as HTMLDetailsElement).open && ingredient(item.ingredient_id)">
@@ -246,17 +310,17 @@ onBeforeUnmount(() => { clearInterval(ticker); clearTimeout(draftTimer); });
       <section v-if="run.stage === 'app_active'" class="research-card">
         <p>Изучите результат анализа, включая персональные предупреждения. Повторно вводить ответы по E-добавкам не нужно. Если анализ не удался, можно повторить попытку или завершить проверку с сохранением ошибки.</p>
         <p class="muted" role="status">{{ notice }}</p>
-        <button class="research-primary" :disabled="busy || !chosen?.displayed_at || chosen?.status === 'processing' || !!pendingTiming" @click="stage('finish_app')">Завершить проверку и остановить таймер</button>
+        <button class="research-primary" :disabled="busy || preparingPhoto || ocrProcessing || !chosen?.displayed_at || chosen?.status === 'processing' || !!pendingTiming" @click="stage('finish_app')">{{chosen && chosen.status!=='success' ? 'Завершить с ошибкой и остановить таймер' : 'Завершить проверку и остановить таймер'}}</button>
       </section>
       <form v-if="run.stage === 'labeling'" class="research-card research-form" @submit.prevent="stage('annotate')">
         <h2>Перенесите состав с этикетки</h2><p>Таймеры остановлены. Введите состав так, как он указан производителем: не заменяйте названия E-кодами и не исправляйте формулировки.</p>
         <p>Разметка необязательна. Результаты предыдущих этапов уже сохранены.</p>
-        <a v-for="item in run.photos" :key="item.id" :href="photoUrl(run.id, item.id)" target="_blank" rel="noopener"><img class="research-photo" :src="photoUrl(run.id, item.id)" alt="Исходная этикетка — открыть крупнее"></a>
+        <a v-for="item in labelingPhotos" :key="item.id" :href="photoUrl(run.id, item.id)" target="_blank" rel="noopener"><img class="research-photo" :src="photoUrl(run.id, item.id)" alt="Исходная этикетка — открыть крупнее"></a>
         <label>Полный состав<textarea v-model="label" maxlength="30000" :disabled="skip || busy" :required="!skip" placeholder="Введите текст с оригинальной этикетки"></textarea></label>
         <label class="research-check"><input v-model="skip" type="checkbox" :disabled="busy">Пропустить разметку</label>
         <button class="research-primary" :disabled="busy">Сохранить и завершить исследование</button>
       </form>
-      <section v-if="['completed','aborted'].includes(run.stage)" class="research-card"><h2>{{ run.stage === 'completed' ? 'Спасибо за участие!' : 'Проверка прервана' }}</h2><p>Сохранённые этапы доступны команде исследования.</p><p>Ручная проверка: {{ duration(run.manual_duration_ms) }}. ToxiCheck: {{ duration(run.app_duration_ms) }}.</p><RouterLink :to="run.enrollment_id?{name:'research-tasks',params:{enrollmentId:run.enrollment_id}}:{name:'research'}">К заданиям и итоговой оценке →</RouterLink></section>
+      <section v-if="['completed','aborted'].includes(run.stage)" class="research-card"><h2>{{ run.stage === 'completed' ? 'Спасибо за участие!' : 'Проверка прервана' }}</h2><p>Сохранённые этапы доступны команде исследования.</p><p>Ручная проверка: {{ duration(run.manual_duration_ms) }}. ToxiCheck: {{ duration(run.app_duration_ms) }}.</p><div class="research-actions"><button v-if="run.enrollment_id" :disabled="busy" @click="restart">Пройти заново</button><RouterLink :to="run.enrollment_id?{name:'research-tasks',params:{enrollmentId:run.enrollment_id}}:{name:'research'}">К заданиям и итоговой оценке →</RouterLink></div></section>
       <details v-else class="research-card"><summary>Завершить участие досрочно</summary><p>Уже сохранённые данные останутся в исследовании. Проверка будет отмечена как прерванная.</p><button class="research-danger" :disabled="busy" @click="stage('abort')">Прервать эту проверку</button></details>
     </template>
   </section>

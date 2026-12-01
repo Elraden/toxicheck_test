@@ -175,7 +175,7 @@ async def detail(id:UUID,user:Principal=Depends(guest_user),db:AsyncSession=Depe
 @router.post("/research/enrollments/{id}/rating")
 async def rate(id:UUID,payload:RatingInput,user:Principal=Depends(guest_write),db:AsyncSession=Depends(get_annotation_session)):
     async with db.begin():
-        e=await enrollment(db,id,user.user.id)
+        e=await enrollment(db,id,user.user.id,lock=True)
         await db.execute(text("SELECT id FROM research.participants WHERE id=:id FOR UPDATE"),dict(id=e["participant_id"]))
         stages=list((await db.scalars(text("""SELECT r.stage FROM research.assignments a LEFT JOIN research.runs r ON r.id=a.run_id
             WHERE a.enrollment_id=:id"""),dict(id=id))).all())
