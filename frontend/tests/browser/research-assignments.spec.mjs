@@ -216,8 +216,17 @@ test('Manual search question follows the stopped timer and precedes OCR',async({
  await expect(page.getByText('Ручная проверка завершена. Время зафиксировано: 42.0 с.')).toBeVisible();
  await expect(page.getByRole('button',{name:'Начать проверку ToxiCheck'})).toHaveCount(0);
  expect(actions.find(a=>a.action==='finish_manual')).not.toHaveProperty('external_search_used');
+ const continueButton=page.getByRole('button',{name:'Сохранить ответ и продолжить'});
+ for(const width of [360,1280]){
+  await page.setViewportSize({width,height:800});
+  const labelBox=await question.locator('..').boundingBox();
+  const buttonBox=await continueButton.boundingBox();
+  expect(labelBox).not.toBeNull();
+  expect(buttonBox).not.toBeNull();
+  expect(buttonBox.y-(labelBox.y+labelBox.height)).toBeGreaterThanOrEqual(12);
+ }
  await question.selectOption('false');
- await page.getByRole('button',{name:'Сохранить ответ и продолжить'}).click();
+ await continueButton.click();
  await expect(page.getByRole('button',{name:'Начать проверку ToxiCheck'})).toBeVisible();
  expect(actions.at(-1)).toMatchObject({action:'save_external_search',external_search_used:false});
  await page.getByRole('button',{name:'Начать проверку ToxiCheck'}).click();
