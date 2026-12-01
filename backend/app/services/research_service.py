@@ -37,6 +37,7 @@ def transition(run: dict, payload: StageInput, now: datetime) -> dict:
     stage, action = run['stage'], payload.action
     valid = {
         'start_manual': 'manual_ready', 'save_manual': 'manual_active', 'finish_manual': 'manual_active',
+        'save_external_search': 'app_ready',
         'start_app': 'app_ready', 'save_app': 'app_active', 'finish_app': 'app_active', 'annotate': 'labeling',
     }
     if action == 'abort':
@@ -66,17 +67,29 @@ def transition(run: dict, payload: StageInput, now: datetime) -> dict:
             raise HTTPException(422, 'Ответы содержат добавки вне условий проверки.')
         if action == 'finish_manual' and set(payload.answers) != keys:
             raise HTTPException(422, 'Выберите ответ для каждой добавки, включая «Не удалось определить».')
-        changes = {'manual_answers': payload.answers, 'external_search_used': payload.external_search_used}
+        changes = {'manual_answers': payload.answers}
+        if action == 'save_manual' and payload.external_search_used is not None:
+            # Older clients may still send this field in a draft.
+            changes['external_search_used'] = payload.external_search_used
         if action == 'finish_manual':
-            if payload.external_search_used is None:
-                raise HTTPException(422, 'Укажите, использовали ли поиск в интернете.')
+            # New clients omit the search response; legacy clients may send it
+            # inline. Never delay stopping UTCT to collect the response.
+            changes['external_search_used'] = payload.external_search_used
             changes.update({'manual_finished_at': now,
                             'manual_duration_ms': max(0, round((now - run['manual_started_at']).total_seconds() * 1000)),
                             'stage': 'app_ready'})
         return changes
     if action == 'start_manual':
         return {'stage': 'manual_active', 'manual_started_at': now}
+    if action == 'save_external_search':
+        if run.get('scenario') != 'comparison' or run.get('manual_finished_at') is None:
+            raise HTTPException(409, 'Сначала завершите ручную проверку.')
+        if payload.external_search_used is None:
+            raise HTTPException(422, 'Укажите, использовали ли поиск в интернете.')
+        return {'external_search_used': payload.external_search_used}
     if action == 'start_app':
+        if run.get('scenario') == 'comparison' and run.get('external_search_used') is None:
+            raise HTTPException(422, 'Сначала ответьте на вопрос об интернет-поиске.')
         return {'stage': 'app_active', 'app_started_at': now}
     if not payload.skip_label and not payload.user_label_text.strip():
         raise HTTPException(422, 'Введите состав или выберите пропуск разметки.')
@@ -209,7 +222,8 @@ class ResearchService:
             setters.append(f'{field}=CAST(:{field} AS jsonb)' if is_json else f'{field}=:{field}')
         setters.extend(['revision=revision+1', 'updated_at=now()'])
         await self.db.execute(text('UPDATE research.runs SET ' + ','.join(setters) + ' WHERE id=:id'), params)
-        await self.audit(user_id, payload.action, run_id)
+        details = {'search_question': 'after_timer' if payload.external_search_used is None else 'legacy_inline'} if payload.action == 'finish_manual' else None
+        await self.audit(user_id, payload.action, run_id, details)
         return await self.detail(run_id, user_id)
 
     async def validate(self, actor, run_id, payload: ValidationInput):

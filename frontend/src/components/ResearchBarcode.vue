@@ -3,7 +3,7 @@ import {computed,nextTick,onBeforeUnmount,ref,watch} from 'vue';
 import {useCameraScanner} from '@/composables/useCameraScanner';
 import {researchWrite,duration,type BarcodeAttempt} from '@/services/research';
 import {barcodeDisplayTiming,type BarcodeDisplayTiming} from '@/research/barcodeTiming';
-const props=defineProps<{runId:string;attempts:BarcodeAttempt[]}>();
+const props=defineProps<{runId:string;attempts:BarcodeAttempt[];begin:()=>Promise<boolean>}>();
 const emit=defineEmits<{updated:[];busyChange:[value:boolean]}>();
 const {videoElement,startBarcodeScanning,stopCamera}=useCameraScanner();
 const current=ref<BarcodeAttempt|null>(null),error=ref(''),working=ref(false),scanning=ref(false),now=ref(performance.now());
@@ -58,6 +58,8 @@ async function start(){
  const version=++generation;
  working.value=true;error.value='';started=performance.now();decoded=null;localAttemptId=null;current.value=null;
  try{
+  if(!await props.begin()){working.value=false;return;}
+  if(version!==generation)return;
   current.value=await researchWrite<BarcodeAttempt>('/runs/'+props.runId+'/barcode/attempts',{id:crypto.randomUUID()});
   if(version!==generation)return;
   localAttemptId=current.value.id;

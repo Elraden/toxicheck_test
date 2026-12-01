@@ -29,7 +29,7 @@ class RunInput(Payload):
 
 class StageInput(Payload):
     revision: int = Field(ge=0)
-    action: Literal['start_manual', 'save_manual', 'finish_manual', 'start_app', 'save_app', 'finish_app', 'annotate', 'abort', 'start_barcode', 'finish_barcode']
+    action: Literal['start_manual', 'save_manual', 'finish_manual', 'save_external_search', 'start_app', 'save_app', 'finish_app', 'annotate', 'abort', 'start_barcode', 'finish_barcode']
     answers: dict[str, Literal['present', 'absent', 'unknown']] = Field(default_factory=dict, max_length=2000)
     external_search_used: bool | None = None
     selected_attempt_id: UUID | None = None

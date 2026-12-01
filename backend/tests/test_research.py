@@ -27,12 +27,30 @@ class ResearchRulesTests(unittest.TestCase):
         self.run = {'revision': 2, 'stage': 'manual_active', 'exclusions': [{'e_code': 'E202'}],
                     'manual_started_at': self.now - timedelta(seconds=42)}
 
-    def test_manual_finish_requires_all_answers_and_search_response(self):
-        for data in ({'answers': {}}, {'answers': {'E202': 'present'}}, {'answers': {'E211': 'absent'}, 'external_search_used': False}):
+    def test_manual_finish_requires_all_answers_not_search_response(self):
+        for data in ({'answers': {}}, {'answers': {'E211': 'absent'}, 'external_search_used': False}):
             with self.assertRaises(HTTPException):
                 transition(self.run, StageInput(revision=2, action='finish_manual', **data), self.now)
-        result = transition(self.run, StageInput(revision=2, action='finish_manual', answers={'E202': 'unknown'}, external_search_used=False), self.now)
+        result = transition(self.run, StageInput(revision=2, action='finish_manual', answers={'E202': 'unknown'}), self.now)
         self.assertEqual(result['stage'], 'app_ready')
+        self.assertEqual(result['manual_duration_ms'], 42000)
+        self.assertIsNone(result['external_search_used'])
+        run = {**self.run, **result, 'scenario': 'comparison'}
+        later = self.now + timedelta(seconds=20)
+        with self.assertRaises(HTTPException):
+            transition(run, StageInput(revision=2, action='start_app'), later)
+        with self.assertRaises(HTTPException):
+            transition(run, StageInput(revision=2, action='save_external_search'), later)
+        for response in (True, False):
+            changes = transition(run, StageInput(revision=2, action='save_external_search', external_search_used=response), later)
+            self.assertEqual(changes, {'external_search_used': response})
+            start = transition({**run, **changes}, StageInput(revision=2, action='start_app'), later)
+            self.assertEqual(start, {'stage': 'app_active', 'app_started_at': later})
+            self.assertEqual({**run, **changes, **start}['manual_duration_ms'], 42000)
+
+    def test_legacy_inline_search_response_remains_supported(self):
+        result = transition(self.run, StageInput(revision=2, action='finish_manual', answers={'E202': 'present'}, external_search_used=False), self.now)
+        self.assertIs(result['external_search_used'], False)
         self.assertEqual(result['manual_duration_ms'], 42000)
 
     def test_ocr_finish_does_not_require_or_overwrite_answers(self):

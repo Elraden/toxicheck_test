@@ -31,8 +31,10 @@ const clock = computed(() => {
 });
 const chosen = computed(() => run.value?.attempts.find(item => item.id === selectedAttempt.value));
 const answered = computed(() => codes.value.every(code => answers.value[code]));
+const searchPending = computed(() => run.value?.stage === 'app_ready' && run.value.scenario === 'comparison' && run.value.external_search_used == null);
 const step = computed(() => {
   const stage = run.value?.stage || '';
+  if(searchPending.value)return 'Дополнительный вопрос · Ручная проверка';
   if(run.value?.barcode_required)return stage.startsWith('manual')?'Шаг 1 из 4 · Самостоятельная проверка':stage.startsWith('app')?'Шаг 2 из 4 · Проверка OCR':stage.startsWith('barcode')?'Шаг 3 из 4 · Проверка штрихкода':'Шаг 4 из 4 · Разметка состава';
   return stage.startsWith('manual') ? 'Шаг 1 из 3 · Самостоятельная проверка' : stage.startsWith('app') ?
     (run.value?.scenario === 'comparison' ? 'Шаг 2 из 3 · Проверка ToxiCheck' : 'Шаг 1 из 2 · Проверка OCR') : 'Разметка состава';
@@ -45,7 +47,7 @@ async function load() {
     const value = await request<ResearchRun>(`/research/runs/${runId.value}`);
     run.value = value;
     answers.value = { ...(value.stage === 'manual_active' ? value.manual_answers : {}) };
-    external.value = value.external_search_used === null ? '' : String(value.external_search_used);
+    external.value = value.external_search_used == null ? '' : String(value.external_search_used);
     selectedAttempt.value = value.selected_attempt_id || value.attempts.at(-1)?.id || '';
     label.value = value.user_label_text || '';
     dirty = false;
@@ -70,7 +72,7 @@ function saveDraft(): Promise<void> {
         if (!current || current.stage !== 'manual_active') return;
         const result: ResearchRun = await researchWrite<ResearchRun>(`/runs/${runId.value}/stage`, {
           revision: current.revision, action: 'save_manual',
-          answers: { ...answers.value }, external_search_used: external.value ? external.value === 'true' : null
+          answers: { ...answers.value }
         });
         run.value = result;
       }
@@ -80,24 +82,35 @@ function saveDraft(): Promise<void> {
   })().finally(() => { writing = undefined; });
   return writing;
 }
-async function stage(action: string) {
-  if (!run.value || busy.value) return;
+async function stage(action: string): Promise<boolean> {
+  if (!run.value || busy.value) return false;
   busy.value = true; error.value = ''; clearTimeout(draftTimer);
   try {
-    if (active.value && dirty) await saveDraft();
+    // The final Manual request saves the current answers and stops the timer
+    // atomically; do not make a redundant draft request before it.
+    if (action === 'finish_manual') {
+      if (writing) await writing;
+    } else if (active.value && dirty) await saveDraft();
     else if (writing) await writing;
-    if (dirty && action !== 'abort') throw new Error('Сначала сохраните ответы или загрузите актуальные данные.');
+    if (dirty && action !== 'abort' && action !== 'finish_manual') throw new Error('Сначала сохраните ответы или загрузите актуальные данные.');
     run.value = await researchWrite<ResearchRun>(`/runs/${runId.value}/stage`, {
       revision: run.value.revision, action,
       ...(run.value.stage === 'manual_active' ? { answers: answers.value } : {}),
-      external_search_used: external.value ? external.value === 'true' : null,
+      ...(action === 'save_external_search' ? { external_search_used: external.value === 'true' } : {}),
       selected_attempt_id: selectedAttempt.value || null, user_label_text: label.value, skip_label: skip.value,
       reason: action === 'abort' ? 'Участник завершил проверку досрочно' : ''
     });
     answers.value = { ...(run.value.stage === 'manual_active' ? run.value.manual_answers : {}) };
-    notice.value = ''; window.scrollTo({ top: 0, behavior: 'smooth' });
-  } catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось сохранить этап'; }
+    dirty = false;
+    external.value = run.value.external_search_used == null ? '' : String(run.value.external_search_used);
+    notice.value = ''; if(action !== 'start_barcode') window.scrollTo({ top: 0, behavior: 'smooth' });
+    return true;
+  } catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось сохранить этап'; return false; }
   finally { busy.value = false; }
+}
+async function beginBarcode(): Promise<boolean> {
+  if(run.value?.stage === 'barcode_active')return true;
+  return run.value?.stage === 'barcode_ready' ? stage('start_barcode') : false;
 }
 async function selectFile(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0];
@@ -174,11 +187,20 @@ onBeforeUnmount(() => { clearInterval(ticker); clearTimeout(draftTimer); });
       <h1>{{ step }}</h1>
       <p v-if="run.participant_number">Участник P-{{String(run.participant_number).padStart(6,'0')}}</p>
       <RouterLink v-if="run.enrollment_id" :to="{name:'research-tasks',params:{enrollmentId:run.enrollment_id}}">Мои задания и прогресс</RouterLink>
-      <section v-if="run.stage==='barcode_ready'" class="research-card"><p>Теперь отдельно проверьте штрихкод того же товара. Результаты предыдущих этапов сохранены.</p><button :disabled="busy" @click="stage('start_barcode')">Перейти к проверке штрихкода</button></section>
-      <template v-if="run.stage==='barcode_active'"><p v-if="run.barcode_started_at" class="research-timer">Время этапа: {{duration(Math.max(0,now-Date.parse(run.barcode_started_at)))}}</p><ResearchBarcode :run-id="run.id" :attempts="run.barcode_attempts||[]" @updated="load" @busy-change="barcodeBusy=$event" /><button class="research-primary" :disabled="busy||barcodeBusy||!run.barcode_attempts?.length||run.barcode_attempts.some(a=>['scanning','lookup'].includes(a.status))" @click="stage('finish_barcode')">Завершить Barcode и перейти к разметке</button></template>
+      <template v-if="run.stage==='barcode_ready'||run.stage==='barcode_active'">
+        <p v-if="run.stage==='barcode_ready'">Теперь отдельно проверьте штрихкод того же товара. Таймер начнётся при нажатии «Начать сканирование штрихкода».</p>
+        <p v-if="run.stage==='barcode_active'&&run.barcode_started_at" class="research-timer">Время этапа: {{duration(Math.max(0,now-Date.parse(run.barcode_started_at)))}}</p>
+        <ResearchBarcode :run-id="run.id" :attempts="run.barcode_attempts||[]" :begin="beginBarcode" @updated="load" @busy-change="barcodeBusy=$event" />
+        <button v-if="run.stage==='barcode_active'" class="research-primary" :disabled="busy||barcodeBusy||!run.barcode_attempts?.length||run.barcode_attempts.some(a=>['scanning','lookup'].includes(a.status))" @click="stage('finish_barcode')">Завершить Barcode и перейти к разметке</button>
+      </template>
       <p v-if="active" class="research-timer">Время задания: {{ clock }}</p>
       <p class="muted" v-if="active">Таймер продолжает идти при поиске в интернете и переходе в другую вкладку. Точное время фиксируется при завершении на сервере.</p>
-      <div v-if="run.stage === 'manual_ready' || run.stage === 'app_ready'" class="research-card">
+      <section v-if="searchPending" class="research-card">
+        <p>Ручная проверка завершена. Время зафиксировано: {{ duration(run.manual_duration_ms) }}.</p>
+        <label>Использовали поиск в интернете или дополнительные справочные источники?<select v-model="external" :disabled="busy"><option value="">Выберите ответ</option><option value="false">Нет</option><option value="true">Да</option></select></label>
+        <button class="research-primary" :disabled="busy || !external" @click="stage('save_external_search')">Сохранить ответ и продолжить</button>
+      </section>
+      <div v-if="run.stage === 'manual_ready' || (run.stage === 'app_ready' && !searchPending)" class="research-card">
         <p class="research-prewrap">{{ run.instruction }}</p>
         <p>Ваши нежелательные E-добавки: <strong>{{ codes.join(', ') || 'Не выбраны' }}</strong></p>
         <template v-if="run.stage === 'manual_ready'">
@@ -218,9 +240,8 @@ onBeforeUnmount(() => { clearInterval(ticker); clearTimeout(draftTimer); });
       <section v-if="run.stage === 'manual_active'" class="research-card">
         <h2>Какие добавки присутствуют?</h2><p>Учитывайте альтернативные названия. Завершайте проверку после изучения всего состава.</p>
         <ResearchAnswers :codes="codes" :model-value="answers" :disabled="busy" @update:model-value="queueDraft" />
-        <label>Использовали поиск в интернете?<select v-model="external" :disabled="busy" @change="queueDraft()"><option value="">Выберите ответ</option><option value="false">Нет</option><option value="true">Да</option></select></label>
         <p class="muted" role="status">{{ saving ? 'Сохраняем ответы…' : notice }}</p>
-        <button class="research-primary" :disabled="busy || !answered || !external" @click="stage('finish_manual')">Завершить проверку и остановить таймер</button>
+        <button class="research-primary" :disabled="busy || !answered" @click="stage('finish_manual')">Завершить проверку и остановить таймер</button>
       </section>
       <section v-if="run.stage === 'app_active'" class="research-card">
         <p>Изучите результат анализа, включая персональные предупреждения. Повторно вводить ответы по E-добавкам не нужно. Если анализ не удался, можно повторить попытку или завершить проверку с сохранением ошибки.</p>

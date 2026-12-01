@@ -85,7 +85,7 @@ test('gallery sends its image to the same OCR endpoint with an explicit source',
 
 test('Barcode interruption is saved independently and allows the labeling stage',async({page})=>{
  const run={id:'barcode-run',participant_id:participant,participant_number:127,enrollment_id:enrollment,
-  stage:'barcode_active',scenario:'comparison',revision:2,barcode_required:true,barcode_started_at:new Date().toISOString(),
+  stage:'barcode_ready',scenario:'comparison',revision:2,barcode_required:true,barcode_started_at:null,
   exclusions:[{e_code:'E216'}],attempts:[],photos:[],barcode_attempts:[],manual_answers:{E216:'absent'},app_answers:{E216:'present'}};
  const actions=[],timings=[];
  await page.route('**/api/**',async route=>{
@@ -103,7 +103,9 @@ test('Barcode interruption is saved independently and allows the labeling stage'
    timings.push(request.postDataJSON());return route.fulfill({json:{saved:true}});
   }
   if(path.endsWith('/stage')){
-   actions.push(request.postDataJSON());run.stage='labeling';run.revision++;
+   const action=request.postDataJSON();actions.push(action);run.revision++;
+   if(action.action==='start_barcode'){run.stage='barcode_active';run.barcode_started_at=new Date().toISOString();}
+   else run.stage='labeling';
    return route.fulfill({json:run});
   }
   if(path==='/api/research/runs/barcode-run')return route.fulfill({json:run});
@@ -112,8 +114,9 @@ test('Barcode interruption is saved independently and allows the labeling stage'
  await page.goto('/app/research/barcode-run');
  await expect(page.getByRole('heading',{name:'Какие добавки присутствуют?'})).toHaveCount(0);
  const finish=page.getByRole('button',{name:'Завершить Barcode и перейти к разметке'});
- await expect(finish).toBeDisabled();
+ await expect(finish).toHaveCount(0);
  await page.getByRole('button',{name:'Начать сканирование штрихкода'}).click();
+ await expect.poll(()=>actions[0]?.action).toBe('start_barcode');
  await page.getByRole('button',{name:'Остановить попытку'}).click();
  await expect(page.getByText('Попытка прервана',{exact:true})).toBeVisible();
  await expect(finish).toBeEnabled();
@@ -173,8 +176,48 @@ test('research OCR needs a displayed attempt, not repeated E-additive answers',a
  await page.reload();
  await expect(finish).toBeEnabled();
  await finish.click();
- await expect(page.getByRole('button',{name:'Перейти к проверке штрихкода'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Начать сканирование штрихкода'})).toBeVisible();
  expect(actions).toHaveLength(1);
  expect(actions[0]).toMatchObject({action:'finish_app',selected_attempt_id:'ocr-attempt'});
  expect(actions[0]).not.toHaveProperty('answers');
+});
+
+test('Manual search question follows the stopped timer and precedes OCR',async({page})=>{
+ const run={id:'manual-run',participant_id:participant,participant_number:127,enrollment_id:enrollment,
+  stage:'manual_active',scenario:'comparison',revision:2,barcode_required:true,manual_started_at:new Date().toISOString(),
+  external_search_used:null,exclusions:[{e_code:'E216'}],attempts:[],photos:[],manual_answers:{},app_answers:{}};
+ const actions=[];
+ await page.route('**/api/**',async route=>{
+  const request=route.request(),path=new URL(request.url()).pathname;
+  if(path==='/api/auth/session')return route.fulfill({json:session});
+  if(path==='/api/research/runs/manual-run')return route.fulfill({json:run});
+  if(path==='/api/research/runs/manual-run/stage'){
+   const action=request.postDataJSON();actions.push(action);run.revision++;
+   if(action.action==='save_manual')run.manual_answers=action.answers;
+   if(action.action==='finish_manual'){run.manual_answers=action.answers;run.manual_duration_ms=42000;run.stage='app_ready';}
+   if(action.action==='save_external_search')run.external_search_used=action.external_search_used;
+   if(action.action==='start_app'){run.stage='app_active';run.app_started_at=new Date().toISOString();}
+   return route.fulfill({json:run});
+  }
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/app/research/manual-run');
+ await expect(page.getByText('Время задания:',{exact:false})).toBeVisible();
+ const question=page.getByLabel('Использовали поиск в интернете или дополнительные справочные источники?');
+ await expect(question).toHaveCount(0);
+ const finish=page.getByRole('button',{name:'Завершить проверку и остановить таймер'});
+ await expect(finish).toBeDisabled();
+ await page.getByRole('radio',{name:'Присутствует',exact:true}).check();
+ await finish.click();
+ await expect(question).toBeVisible();
+ await expect(page.getByText('Время задания:',{exact:false})).toHaveCount(0);
+ await expect(page.getByText('Ручная проверка завершена. Время зафиксировано: 42.0 с.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Начать проверку ToxiCheck'})).toHaveCount(0);
+ expect(actions.find(a=>a.action==='finish_manual')).not.toHaveProperty('external_search_used');
+ await question.selectOption('false');
+ await page.getByRole('button',{name:'Сохранить ответ и продолжить'}).click();
+ await expect(page.getByRole('button',{name:'Начать проверку ToxiCheck'})).toBeVisible();
+ expect(actions.at(-1)).toMatchObject({action:'save_external_search',external_search_used:false});
+ await page.getByRole('button',{name:'Начать проверку ToxiCheck'}).click();
+ await expect(page.getByRole('heading',{name:'Фото полного состава'})).toBeVisible();
 });
