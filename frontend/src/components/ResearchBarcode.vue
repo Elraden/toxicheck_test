@@ -22,7 +22,7 @@ async function saveTiming(){
  const timing=pendingTiming.value;
  if(!timing)return;
  await researchWrite('/runs/'+props.runId+'/barcode/attempts/'+timing.id+'/timing',timing.payload);
- if(current.value?.id===timing.id)current.value={...current.value,...timing.payload};
+ if(current.value?.id===timing.id)current.value={...current.value,...timing.payload,displayed_at:new Date().toISOString()};
  pendingTiming.value=null;
 }
 async function retryTiming(){
@@ -42,6 +42,17 @@ async function displayed(value:BarcodeAttempt){
  if(!payload)return;
  pendingTiming.value={id:value.id,payload};
  await saveTiming();
+}
+async function confirmSeen(item:BarcodeAttempt){
+ if(working.value||pendingTiming.value)return;
+ working.value=true;error.value='';
+ try{
+  await nextTick();await new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())));
+  await researchWrite('/runs/'+props.runId+'/barcode/attempts/'+item.id+'/seen');
+  if(current.value?.id===item.id)current.value={...current.value,displayed_at:new Date().toISOString()};
+  emit('updated');
+ }catch(e){error.value=e instanceof Error?e.message:String(e);}
+ finally{working.value=false;}
 }
 async function finish(outcome:string,id=current.value?.id){
  if(!id)return;
@@ -109,6 +120,7 @@ onBeforeUnmount(()=>{generation++;stop();clearInterval(ticker);});
    <p v-if="item.client_e2e_ms!=null">Исторический замер (включает поиск кода): {{duration(item.client_e2e_ms)}}</p>
    <p v-if="item.status==='success'&&!item.result?.analysis">Персонализированный результат не получен.</p>
    <button v-if="['scanning','lookup'].includes(item.status)" :disabled="working" @click="finish('interrupted',item.id)">Отметить прерывание после потери связи</button>
+   <button v-else-if="!item.displayed_at&&!pendingTiming" :disabled="working" @click="confirmSeen(item)">Подтвердить просмотр сохранённого результата</button>
    <template v-if="item.result"><p>{{item.result.productName||item.result.message}}</p><p>{{item.result.ingredientsText}}</p>
     <p v-if="item.result.analysis">{{item.result.analysis.verdict.title}}. {{item.result.analysis.verdict.description}}</p>
     <p v-if="item.result.matched_restrictions?.length" class="research-error">Найдены ингредиенты из ваших исключений: {{item.result.matched_restrictions.join(', ')}}</p></template>

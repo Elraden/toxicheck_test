@@ -182,10 +182,12 @@ class ResearchService:
         row = await self.owned(run_id, user_id, lock=True)
         changes = transition(row, payload, utcnow())
         if payload.action == 'finish_barcode':
-            statuses=list((await self.db.scalars(text('SELECT status FROM research.barcode_attempts WHERE run_id=:id'),dict(id=run_id))).all())
-            if not statuses or any(s in ('scanning','lookup') for s in statuses):
+            attempts=list((await self.db.execute(text('SELECT status,displayed_at FROM research.barcode_attempts WHERE run_id=:id'),dict(id=run_id))).mappings())
+            if not attempts or any(a['status'] in ('scanning','lookup') or (a['status']=='success' and a['displayed_at'] is None) for a in attempts):
                 raise HTTPException(409,'Завершите попытку проверки штрихкода или отметьте её прерывание.')
         if payload.action == 'finish_app':
+            if await self.db.scalar(text("SELECT EXISTS(SELECT 1 FROM research.attempts WHERE run_id=:id AND status='processing')"),dict(id=run_id)):
+                raise HTTPException(409,'Дождитесь завершения активной попытки.')
             if not payload.selected_attempt_id:
                 raise HTTPException(422, 'Выберите попытку анализа, по которой отвечаете.')
             attempt = (await self.db.execute(text('SELECT * FROM research.attempts WHERE id=:id AND run_id=:run'),

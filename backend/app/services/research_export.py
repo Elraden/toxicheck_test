@@ -46,8 +46,12 @@ def protocol_rows(run):
         aborted=run.get('stage')=='aborted' and run.get('aborted_stage')==prefix+'_active'
         successes=[a for a in attempts if a.get('status')=='success' and (a.get('result') or {}).get('analysis') and a.get('displayed_at')]
         if method=='ocr': success=any(a.get('id')==selected for a in successes)
-        elif method=='barcode': success=bool(successes)
+        elif method=='barcode':
+            success=bool(successes)
+            # Deterministic first successful displayed result, never best-scoring.
+            selected=successes[0]['id'] if successes else None
         else: success=finished is not None and not aborted
+        task_complete=finished is not None and not aborted
         checks.append({**identity,'record_type':'task','run_id':run['id'],'method':method,
             'task_started_at':started,'task_finished_at':finished,'task_duration_ms':run.get(prefix+'_duration_ms'),
             'status':'interrupted' if aborted else ('success' if success else 'failed') if finished is not None else 'incomplete',
@@ -79,7 +83,7 @@ def protocol_rows(run):
                 'lookup_ms':a.get('lookup_ms'),'server_processing_ms':a.get('server_processing_ms'),
                 'product_found':found,'ingredients_available':available,'ingredients_sufficient':a.get('ingredients_sufficient'),
                 'analysis_success':analysis_success if terminal else None,'successful_check':delivered if terminal else None,
-                'selected_for_task':a['id']==selected if method=='ocr' else None,
+                'selected_for_task':a['id']==selected,
                 'status':{'product_not_found':'no_data','composition_missing':'insufficient_data'}.get(a.get('status'),a.get('status')),
                 'error_reason':a.get('error'),'retry_of_run_id':a.get('retry_of_run_id'),'fallback_used':False,
                 'selected_e_codes':codes,'raw_ingredient_text':result.get('raw_ingredient_text') if method=='ocr' else result.get('ingredientsText'),
@@ -98,8 +102,9 @@ def protocol_rows(run):
                 pairs.append({**identity,'run_id':a['id'],'method':method,'e_code':code,
                     'ground_truth_present':actual,'detected':predicted,'classification':outcome,
                     'validation_status':validation.get('status'),'completed_check':delivered,
-                    'include_primary':confirmed and delivered,'include_supplementary':confirmed and terminal,
-                    'selected_for_task':a['id']==selected if method=='ocr' else None})
+                    'include_primary':confirmed and delivered and task_complete and a['id']==selected,
+                    'include_supplementary':confirmed and terminal,
+                    'selected_for_task':a['id']==selected})
     case={**identity,'case_title':run.get('case_title'),'selected_e_codes':codes,
         'photo_ids':[p.get('id') for p in run.get('photos',[])],
         'verified_label_text':validation.get('verified_label_text'),'ground_truth_e_codes':validation.get('ground_truth_e_codes'),
@@ -126,7 +131,7 @@ def sheets(details):
         rating=run.get('satisfaction')
         if rating and rating['participant_id'] not in rated:
             rated.add(rating['participant_id'])
-            output['satisfaction'].append({'participant_number':run.get('participant_number'),**rating})
+            output['satisfaction'].append({'participant_number':run.get('participant_number'),'csi_score':rating['score'],**rating})
         if run['validation']:
             output['validations'].append(run['validation'])
     return output
@@ -178,6 +183,7 @@ def write_export(target: Path, details: list, photos: list, include_photos: bool
             'Barcode: client_e2e_ms — исторический замер от начала попытки; app_e2e_ms — новый замер от декодирования до отображения успешного персонализированного анализа; client_detection_ms — от начала попытки до декодирования; failure_response_ms — от начала попытки до отображения неуспешного результата. Не объединять эти метрики.\n'
             'Recall/Precision рассчитываются вне приложения по подтверждённым эталонам; e_detections.csv содержит пары и флаги включения.\n'
             'checks.csv: record_type=task — UTCT один раз на этап; record_type=attempt — технические попытки. Interrupted/failed не включаются в медианы успешных проверок.\n'
+            'Основной расчет качества: include_primary (одна пара продукт × E-код на метод, выбранная OCR-попытка или первая успешно отображенная Barcode-попытка завершенного этапа). Дополнительный расчет: include_supplementary (все валидные завершенные попытки с эталоном).\n'
             'Достаточность непустого состава OFF не установлена независимо: NULL означает неизвестно, а не пригодный состав.\n'
             'Порядок comparison: manual → app; времена зависят от повторного знакомства с этикеткой.\n'
             'Значения CSV/XLSX, похожие на формулы, экранированы апострофом.\n')

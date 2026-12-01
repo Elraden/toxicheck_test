@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.identity_dependencies import guest_write,throttle
 from app.db.session import get_annotation_session
+from app.core.config import settings
 from app.schemas.research import Payload,DisplayInput
 from app.schemas.analysis import AnalysisPreferences
 from app.services.identity import Principal
@@ -54,8 +55,8 @@ async def start(run_id:UUID,payload:Start,user:Principal=Depends(guest_write),db
         if await db.scalar(text("SELECT count(*) FROM research.barcode_attempts WHERE run_id=:id"),dict(id=run_id))>=20:
             raise HTTPException(422,"Достигнут лимит 20 попыток.")
         previous=await db.scalar(text("SELECT id FROM research.barcode_attempts WHERE run_id=:r ORDER BY started_at DESC,id DESC LIMIT 1"),dict(r=run_id))
-        return dict((await db.execute(text("INSERT INTO research.barcode_attempts(id,run_id,retry_of_run_id) VALUES(:id,:r,:previous) RETURNING *"),
-                        dict(id=payload.id,r=run_id,previous=previous))).mappings().one())
+        return dict((await db.execute(text("INSERT INTO research.barcode_attempts(id,run_id,retry_of_run_id,app_version,pipeline_version) VALUES(:id,:r,:previous,:app,:pipeline) RETURNING *"),
+                        dict(id=payload.id,r=run_id,previous=previous,app=settings.research_app_version,pipeline="barcode-off-analysis-v1"))).mappings().one())
 
 @router.post("/attempts/{id}/lookup")
 async def lookup(run_id:UUID,id:UUID,payload:Lookup,user:Principal=Depends(guest_write),db:AsyncSession=Depends(get_annotation_session)):
@@ -173,4 +174,16 @@ async def timing(run_id:UUID,id:UUID,payload:BarcodeTiming,user:Principal=Depend
             raise HTTPException(422,"Замер меньше серверного времени.")
         await db.execute(text("UPDATE research.barcode_attempts SET displayed_at=now(),app_e2e_ms=:e2e,failure_response_ms=:failure WHERE id=:id"),
                          dict(id=id,e2e=payload.app_e2e_ms,failure=payload.failure_response_ms))
+        return {"saved":True}
+
+@router.post("/attempts/{id}/seen")
+async def seen(run_id:UUID,id:UUID,user:Principal=Depends(guest_write),db:AsyncSession=Depends(get_annotation_session)):
+    """After reload, acknowledge a rendered terminal result without inventing timing."""
+    async with db.begin():
+        run,row=await owned_attempt(db,run_id,id,user.user.id)
+        if run["stage"]!="barcode_active" or row["status"] in ("scanning","lookup"):
+            raise HTTPException(409,"Результат недоступен.")
+        if row["displayed_at"] is None:
+            await db.execute(text("UPDATE research.barcode_attempts SET displayed_at=now() WHERE id=:id"),dict(id=id))
+            await ResearchService(db).audit(user.user.id,"barcode_recovered_without_new_timing",run_id,{"attempt_id":str(id)})
         return {"saved":True}

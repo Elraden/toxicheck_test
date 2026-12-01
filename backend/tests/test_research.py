@@ -129,6 +129,10 @@ class ResearchRulesTests(unittest.TestCase):
         self.assertEqual([x['classification'] for x in pairs],['TP','TN','FN',None])
         self.assertFalse(pairs[2]['include_primary'])
         self.assertTrue(pairs[2]['include_supplementary'])
+        retry={**run['attempts'][0],'id':'retry'}
+        _,dedup,_=protocol_rows({**run,'attempts':run['attempts']+[retry]})
+        self.assertEqual(sum(pair['include_primary'] for pair in dedup),2)
+        self.assertEqual(sum(pair['include_supplementary'] for pair in dedup),6)
         _,pairs,_=protocol_rows({**run,'validation':{'status':'unverifiable'}})
         self.assertTrue(all(x['classification'] is None for x in pairs))
 

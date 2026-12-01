@@ -155,11 +155,11 @@ async function analyze() {
     selectedAttempt.value = result.id;
     await nextTick();
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    if(result.status !== 'processing')attemptId.value = null;
     if (freshAttempt && result.status !== 'processing' && result.displayed_at === null) {
       pendingTiming.value = { id: result.id, ms: Math.round(performance.now() - start) };
       await sendTiming();
     }
-    attemptId.value = null;
     notice.value = result.result?.analysis ? 'Результат сохранён. Изучите состав и персональные предупреждения.' : 'Попытка сохранена. Можно повторить анализ или завершить проверку.';
   } catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось выполнить анализ. Загрузите состояние проверки перед повтором.'; }
   finally { busy.value = false; }
@@ -191,7 +191,7 @@ onBeforeUnmount(() => { clearInterval(ticker); clearTimeout(draftTimer); });
         <p v-if="run.stage==='barcode_ready'">Теперь отдельно проверьте штрихкод того же товара. Таймер начнётся при нажатии «Начать сканирование штрихкода».</p>
         <p v-if="run.stage==='barcode_active'&&run.barcode_started_at" class="research-timer">Время этапа: {{duration(Math.max(0,now-Date.parse(run.barcode_started_at)))}}</p>
         <ResearchBarcode :run-id="run.id" :attempts="run.barcode_attempts||[]" :begin="beginBarcode" @updated="load" @busy-change="barcodeBusy=$event" />
-        <button v-if="run.stage==='barcode_active'" class="research-primary" :disabled="busy||barcodeBusy||!run.barcode_attempts?.length||run.barcode_attempts.some(a=>['scanning','lookup'].includes(a.status))" @click="stage('finish_barcode')">Завершить Barcode и перейти к разметке</button>
+        <button v-if="run.stage==='barcode_active'" class="research-primary" :disabled="busy||barcodeBusy||!run.barcode_attempts?.length||run.barcode_attempts.some(a=>['scanning','lookup'].includes(a.status)||(a.status==='success'&&!a.displayed_at))" @click="stage('finish_barcode')">Завершить Barcode и перейти к разметке</button>
       </template>
       <p v-if="active" class="research-timer">Время задания: {{ clock }}</p>
       <p class="muted" v-if="active">Таймер продолжает идти при поиске в интернете и переходе в другую вкладку. Точное время фиксируется при завершении на сервере.</p>

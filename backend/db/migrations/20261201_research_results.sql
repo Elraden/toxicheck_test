@@ -7,3 +7,5 @@ ALTER TABLE research.barcode_attempts ADD COLUMN IF NOT EXISTS ingredients_avail
 ALTER TABLE research.barcode_attempts ADD COLUMN IF NOT EXISTS ingredients_sufficient boolean;
 ALTER TABLE research.barcode_attempts ADD COLUMN IF NOT EXISTS analysis_success boolean;
 ALTER TABLE research.satisfaction ADD COLUMN IF NOT EXISTS optional_comment text;
+ALTER TABLE research.barcode_attempts ADD COLUMN IF NOT EXISTS app_version text;
+ALTER TABLE research.barcode_attempts ADD COLUMN IF NOT EXISTS pipeline_version text;
