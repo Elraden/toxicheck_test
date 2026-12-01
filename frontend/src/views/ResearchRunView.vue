@@ -195,7 +195,7 @@ onBeforeUnmount(() => { clearInterval(ticker); clearTimeout(draftTimer); });
       </template>
       <p v-if="active" class="research-timer">Время задания: {{ clock }}</p>
       <p class="muted" v-if="active">Таймер продолжает идти при поиске в интернете и переходе в другую вкладку. Точное время фиксируется при завершении на сервере.</p>
-      <section v-if="searchPending" class="research-card">
+      <section v-if="searchPending" class="research-card research-form">
         <p>Ручная проверка завершена. Время зафиксировано: {{ duration(run.manual_duration_ms) }}.</p>
         <label>Использовали поиск в интернете или дополнительные справочные источники?<select v-model="external" :disabled="busy"><option value="">Выберите ответ</option><option value="false">Нет</option><option value="true">Да</option></select></label>
         <button class="research-primary" :disabled="busy || !external" @click="stage('save_external_search')">Сохранить ответ и продолжить</button>

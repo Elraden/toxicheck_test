@@ -4,15 +4,40 @@ import {useRoute,useRouter} from 'vue-router';
 import {request} from '@/services/http';
 import {ensureGuestSession} from '@/services/userSession';
 import {researchWrite,type ResearchRun,stageNames} from '@/services/research';
+import type {IngredientPage} from '@/services/backendApi';
+import ResearchAdditivePicker from '@/components/ResearchAdditivePicker.vue';
 import '@/research.css';
 
 type Assignment={id:string;position:number;case_id?:string|null;title:string|null;run_id:string|null;stage:string|null};
 type Enrollment={id:string;study_id:string;study_title:string;scenario:'comparison'|'ocr_quality';participant_number:number;tasks:Assignment[];rating:number|null;rating_available:boolean;exclusions:{e_code:string}[]};
 const route=useRoute(),router=useRouter();
 const data=ref<Enrollment|null>(null),error=ref(''),busy=ref(false),score=ref<number|null>(null),consent=ref(false);
-const products=ref<Record<string,string>>({}),codeInputs=ref<Record<string,string>>({});
+const products=ref<Record<string,string>>({}),selectedCodes=ref<Record<string,string[]>>({});
+const additives=ref<{code:string;name:string}[]>([]),catalogLoading=ref(false),catalogLoaded=ref(false),catalogError=ref('');
 const comment=ref('');
-const parsedCodes=(id:string)=>(codeInputs.value[id]||'').split(/[,;\s]+/).filter(Boolean);
+const parsedCodes=(id:string)=>selectedCodes.value[id]||[];
+async function loadAdditives(){
+ if(catalogLoading.value||catalogLoaded.value)return;
+ catalogLoading.value=true;catalogError.value='';
+ try{
+  const entries=new Map<string,{code:string;name:string}>();
+  let offset=0;
+  while(true){
+   const params=new URLSearchParams({kind:'additives',limit:'100',offset:String(offset)});
+   const page=await request<IngredientPage>('/ingredients?'+params);
+   for(const item of page.items){
+    const code=item.code?.toUpperCase().replace(/Е/g,'E');
+    if(code&&/^E\d{3,4}[A-Z]?(?:\([IVX]+\))?$/.test(code)&&!entries.has(code))entries.set(code,{code,name:item.name});
+   }
+   offset+=page.items.length;
+   if(offset>=page.total)break;
+   if(!page.items.length)throw new Error('Не удалось загрузить весь справочник.');
+  }
+  additives.value=[...entries.values()];
+  catalogLoaded.value=true;
+ }catch(e){catalogError.value=e instanceof Error?e.message:'Не удалось загрузить справочник.';}
+ finally{catalogLoading.value=false;}
+}
 const finished=(t:Assignment)=>['completed','aborted'].includes(t.stage||'');
 async function load(){
  if(busy.value)return;
@@ -30,6 +55,7 @@ async function load(){
   if(!id)throw new Error('Откройте персональную ссылку организатора.');
   data.value=await request<Enrollment>('/research/enrollments/'+id);
   score.value=data.value.rating;
+  if(data.value.tasks.some(t=>t.case_id===null&&!t.run_id))void loadAdditives();
  }catch(e){error.value=e instanceof Error?e.message:String(e);}
  finally{busy.value=false;}
 }
@@ -43,7 +69,7 @@ async function open(task:Assignment){
    const choose=task.case_id===null;
    const title=choose?(products.value[task.id]||'').trim():(task.title||'Назначенная этикетка');
    const exclusion_codes=choose?parsedCodes(task.id):[];
-   if(choose&&(!title||(data.value.scenario==='comparison'&&!exclusion_codes.length)))
+   if(choose&&(!catalogLoaded.value||!title||(data.value.scenario==='comparison'&&!exclusion_codes.length)))
     throw new Error('Введите название товара и выберите E-добавки.');
    const run=await researchWrite<ResearchRun>('/runs',{id:crypto.randomUUID(),study_id:data.value.study_id,
     assignment_id:task.id,title,exclusion_codes,consent:true});
@@ -78,10 +104,12 @@ watch(()=>route.params.enrollmentId,()=>void load(),{immediate:true});
     <h2>{{task.position}}. {{task.title||'Выбор товара'}}</h2><p>{{task.stage?stageNames[task.stage]:'Ещё не начато'}}</p>
     <div v-if="task.case_id===null&&!task.run_id" class="research-form">
      <label>Название товара<input v-model="products[task.id]" maxlength="200" placeholder="Например, хлеб ржаной"></label>
-     <label>Проверяемые E-добавки<input v-model="codeInputs[task.id]" maxlength="600" placeholder="E202, E211"></label>
-     <p>Введите E-коды через запятую или пробел. Для сравнительного исследования выберите хотя бы один. Исключения профиля не изменятся.</p>
+     <ResearchAdditivePicker :model-value="parsedCodes(task.id)" :items="additives" :disabled="busy||!catalogLoaded" @update:model-value="selectedCodes[task.id]=$event" />
+     <p v-if="catalogLoading" role="status">Загружаем справочник E-добавок…</p>
+     <div v-if="catalogError" class="research-error" role="alert">Не удалось загрузить справочник. {{catalogError}} <button :disabled="catalogLoading||busy" @click="loadAdditives">Повторить загрузку</button></div>
+     <p>Для сравнительного исследования выберите хотя бы одну добавку. Исключения профиля не изменятся.</p>
     </div>
-    <button class="research-primary" :disabled="busy||(!task.run_id&&(!consent||data.tasks.slice(0,index).some(t=>!finished(t))||(task.case_id===null&&(!products[task.id]?.trim()||(data.scenario==='comparison'&&!parsedCodes(task.id).length)))))" @click="open(task)">{{finished(task)?'Посмотреть':task.run_id?'Продолжить':'Начать задание'}}</button>
+    <button class="research-primary" :disabled="busy||(!task.run_id&&(!consent||data.tasks.slice(0,index).some(t=>!finished(t))||(task.case_id===null&&(!catalogLoaded||!products[task.id]?.trim()||(data.scenario==='comparison'&&!parsedCodes(task.id).length)))))" @click="open(task)">{{finished(task)?'Посмотреть':task.run_id?'Продолжить':'Начать задание'}}</button>
    </article>
    <section v-if="data.rating!==null" class="research-card"><h2>Спасибо!</h2><p>Ваша оценка удовлетворённости: {{data.rating}} из 10. Она сохранена один раз для вашего номера участника.</p></section>
    <form v-else-if="data.rating_available" class="research-card" @submit.prevent="rate">
