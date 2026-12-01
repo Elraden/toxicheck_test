@@ -94,10 +94,9 @@ async def restart_assignment(db, user_id, run_id):
     if not await db.scalar(text("SELECT is_open FROM research.studies WHERE id=:id FOR SHARE"),dict(id=e["study_id"])):
         raise HTTPException(409,"Исследование закрыто.")
     # The old CSI belongs to the previous series of checks, not the new one.
-    rating=await db.scalar(text("SELECT to_jsonb(s) FROM research.satisfaction s WHERE enrollment_id=:id"),dict(id=e["id"]))
     await db.execute(text("""INSERT INTO research.superseded_runs(run_id,assignment_id,satisfaction)
-        VALUES(:run,:assignment,CAST(:rating AS jsonb))"""),
-        dict(run=run_id,assignment=assignment["id"],rating=encoded(rating) if rating is not None else None))
+        VALUES(:run,:assignment,(SELECT to_jsonb(s) FROM research.satisfaction s WHERE enrollment_id=:enrollment))"""),
+        dict(run=run_id,assignment=assignment["id"],enrollment=e["id"]))
     await db.execute(text("DELETE FROM research.satisfaction WHERE enrollment_id=:id"),dict(id=e["id"]))
     await db.execute(text("UPDATE research.assignments SET run_id=NULL,case_id=NULL WHERE id=:id"),dict(id=assignment["id"]))
     if await db.scalar(text("SELECT count(*) FROM research.assignments WHERE enrollment_id=:id"),dict(id=e["id"]))==1:

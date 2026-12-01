@@ -328,3 +328,29 @@ test('research rotates the actual OCR input, permits replacement and displays E2
  await input.setInputFiles({name:'label.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
  await expect.poll(()=>page.locator('img.research-photo').evaluate(i=>[i.naturalWidth,i.naturalHeight])).toEqual([80,40]);
 });
+
+test('ordinary OCR diagnostic measures the final personalized result, not only OCR processing',async({page})=>{
+ let analysisRequests=0;
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/api/auth/session')return route.fulfill({json:session});
+  if(path.startsWith('/api/preferences/'))return route.fulfill({json:{excludedIngredientIds:[],revision:0,localImported:true,unresolvedIds:[]}});
+  if(path==='/api/scan/composition')return route.fulfill({json:{status:'success',requestId:'timing-test',captureSource:'gallery',
+   recognizedText:'Состав: вода',ingredientsText:'вода',processingTimeMs:123,tokens:['вода']}});
+  if(path==='/api/analysis'){
+   analysisRequests++;
+   return route.fulfill({json:{verdict:{level:'neutral',title:'Анализ готов',description:'Нет предупреждений',reasons:[]},matched:[],unmatched:[],tokens:['вода']}});
+  }
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/app/scan');
+ await page.getByRole('button',{name:'Состав',exact:true}).click();
+ const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=80;c.height=40;return c.toDataURL('image/png').split(',')[1];});
+ await page.locator('input[type=file]:not([capture])').setInputFiles({name:'label.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+ await page.getByRole('button',{name:'Распознать состав',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Анализ готов'})).toBeVisible();
+ await page.getByText('Диагностика OCR',{exact:true}).first().click();
+ await expect(page.locator('.ocr-debug__meta')).toContainText('123 мс');
+ await expect(page.locator('.ocr-debug__meta')).toContainText(/App E2E\s*\d+\.\d{2} с/);
+ expect(analysisRequests).toBeGreaterThan(0);
+});
