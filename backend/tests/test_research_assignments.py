@@ -224,7 +224,10 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         r=await self.client.post(path+"/stage",json={"revision":1,"action":"finish_barcode"})
         self.assertEqual(r.status_code,200,r.text);self.assertEqual(r.json()["stage"],"labeling")
         self.assertIsNotNone(r.json()["barcode_duration_ms"])
-        self.assertEqual(len(r.json()["barcode_attempts"]),4)
+        self.assertEqual(len(r.json()["barcode_attempts"]),4) # internal technical history
+        self.assertEqual(r.json()["selected_barcode_attempt_id"],id)
+        admin=(await self.client.get("/api/admin/research/runs/"+runid+"?reveal=true")).json()
+        self.assertEqual([a["id"] for a in admin["barcode_attempts"]],[id])
         self.assertIsNone(r.json()["manual_duration_ms"]) # Barcode must not fabricate earlier measurements.
 
     async def test_barcode_timing_excludes_detection_and_keeps_failures_and_legacy_separate(self):

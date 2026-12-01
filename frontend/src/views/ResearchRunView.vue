@@ -108,7 +108,9 @@ async function stage(action: string): Promise<boolean> {
       revision: run.value.revision, action,
       ...(run.value.stage === 'manual_active' ? { answers: answers.value } : {}),
       ...(action === 'save_external_search' ? { external_search_used: external.value === 'true' } : {}),
-      selected_attempt_id: selectedAttempt.value || null, user_label_text: label.value, skip_label: skip.value,
+      selected_attempt_id: selectedAttempt.value || null,
+      ...(action==='finish_barcode' ? {selected_barcode_attempt_id:run.value.barcode_attempts?.at(-1)?.id||null} : {}),
+      user_label_text: label.value, skip_label: skip.value,
       reason: action === 'abort' ? 'Участник завершил проверку досрочно' : ''
     });
     answers.value = { ...(run.value.stage === 'manual_active' ? run.value.manual_answers : {}) };

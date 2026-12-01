@@ -195,6 +195,8 @@ class ResearchService:
             attempts=list((await self.db.execute(text('SELECT id,status,displayed_at FROM research.barcode_attempts WHERE run_id=:id ORDER BY started_at,id'),dict(id=run_id))).mappings())
             if not attempts or any(a['status'] in ('scanning','lookup') for a in attempts) or (attempts[-1]['status']=='success' and attempts[-1]['displayed_at'] is None):
                 raise HTTPException(409,'Завершите попытку проверки штрихкода или отметьте её прерывание.')
+            if payload.selected_barcode_attempt_id and payload.selected_barcode_attempt_id != attempts[-1]['id']:
+                raise HTTPException(409, 'Появился новый результат штрихкода. Обновите проверку.')
             changes['selected_barcode_attempt_id'] = attempts[-1]['id']
         if payload.action == 'finish_app':
             if await self.db.scalar(text("SELECT EXISTS(SELECT 1 FROM research.attempts WHERE run_id=:id AND status='processing')"),dict(id=run_id)):

@@ -191,8 +191,10 @@ test('research OCR needs a displayed attempt, not repeated E-additive answers',a
  const attempt={id:'ocr-attempt',status:'success',displayed_at:null,result:{
   raw_ingredient_text:'E216',matched_restrictions:['E216'],analysis:{
    verdict:{title:'Результат анализа',description:'Найдена добавка'},matched:[],unmatched:[]}}};
- run.attempts=[attempt];
+ run.attempts=[{id:'obsolete',status:'error',displayed_at:new Date().toISOString(),error:'Старый результат'},attempt];
  await page.reload();
+ await expect(page.getByText('Старый результат')).toHaveCount(0);
+ await expect(page.getByLabel('Попытка анализа')).toHaveCount(0);
  await expect(page.getByRole('heading',{name:'Результат анализа'})).toBeVisible();
  await expect(finish).toBeDisabled();
  attempt.displayed_at=new Date().toISOString();
@@ -327,6 +329,8 @@ test('research rotates the actual OCR input, permits replacement and displays E2
  await expect(page.getByRole('button',{name:'Заменить фото'})).toBeEnabled();
  await input.setInputFiles({name:'label.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
  await expect.poll(()=>page.locator('img.research-photo').evaluate(i=>[i.naturalWidth,i.naturalHeight])).toEqual([80,40]);
+ await expect(page.getByText(/App E2E: \d/)).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Завершить проверку и остановить таймер'})).toBeDisabled();
 });
 
 test('ordinary OCR diagnostic measures the final personalized result, not only OCR processing',async({page})=>{
