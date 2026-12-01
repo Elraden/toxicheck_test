@@ -38,7 +38,7 @@ def filters(study_id=None, participant_id=None, case_id=None, stage=None, valida
         clauses.append('r.created_at<=:until')
         params['until'] = until
     if errors:
-        clauses.append(f"(EXISTS(SELECT 1 FROM research.attempts WHERE id=({FINAL_OCR}) AND status IN ('error','needs_retake','interrupted')) OR EXISTS(SELECT 1 FROM research.barcode_attempts WHERE id=({FINAL_BARCODE}) AND status NOT IN ('success','scanning','lookup')))")
+        clauses.append(f"(r.stage='aborted' OR EXISTS(SELECT 1 FROM research.attempts WHERE id=({FINAL_OCR}) AND status IN ('error','needs_retake','interrupted')) OR EXISTS(SELECT 1 FROM research.barcode_attempts WHERE id=({FINAL_BARCODE}) AND status NOT IN ('success','scanning','lookup')))")
     return ' AND '.join(clauses), params
 
 
@@ -129,7 +129,7 @@ async def link_case(run_id: UUID, payload: LinkCaseInput, admin: Principal = Dep
 @router.get('/runs/{run_id}/photos/{photo_id}')
 async def photo(run_id: UUID, photo_id: UUID, db: AsyncSession = Depends(get_annotation_session)):
     async with db.begin():
-        row = (await db.execute(text('SELECT * FROM research.photos p WHERE id=:id AND run_id=:run AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=p.run_id)'), dict(id=photo_id, run=run_id))).mappings().first()
+        row = (await db.execute(text(f'SELECT p.* FROM research.photos p JOIN research.runs r ON r.id=p.run_id WHERE p.id=:id AND r.id=:run AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id) AND p.id=({FINAL_PHOTO})'), dict(id=photo_id, run=run_id))).mappings().first()
         if not row or not photo_path(row['storage_key']).is_file():
             raise HTTPException(404, 'Фото недоступно.')
         return FileResponse(photo_path(row['storage_key']), media_type=row['mime_type'], headers={'X-Content-Type-Options': 'nosniff'})

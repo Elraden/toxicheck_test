@@ -15,7 +15,14 @@ const names:Record<string,string>={scanning:'Поиск кода',lookup:'Заг
  product_not_found:'Товар не найден',composition_missing:'Товар найден без состава',no_code:'Код не найден',
  camera_denied:'Доступ к камере запрещён',camera_error:'Камера недоступна',network_error:'Ошибка сети',
  service_error:'Ошибка сервиса',timeout:'Время ожидания истекло',interrupted:'Попытка прервана'};
-const visibleAttempts=computed(()=>current.value&&!props.attempts.some(a=>a.id===current.value!.id)?[...props.attempts,current.value]:props.attempts.map(a=>a.id===current.value?.id?current.value:a));
+// Display only the most recent attempt; previous responses are not selectable.
+const visibleAttempts=computed(()=>{
+ const latest=props.attempts.at(-1);
+ if(working.value&&!current.value)return [];
+ const item=current.value && (working.value || !latest || latest.id===current.value.id || !props.attempts.some(a=>a.id===current.value!.id))
+   ? current.value : latest;
+ return item?[item]:[];
+});
 const blocked=computed(()=>props.attempts.some(a=>['scanning','lookup'].includes(a.status)));
 function stop(){stopCamera();scanning.value=false;}
 async function saveTiming(){
@@ -100,7 +107,7 @@ onBeforeUnmount(()=>{generation++;stop();clearInterval(ticker);});
  <section class="research-card">
   <h2>Проверка штрихкода</h2>
   <p>Результаты ручной проверки и OCR уже зафиксированы. При необходимости поверните телефон горизонтально и поместите штрихкод в рамку.</p>
-  <p>Если считать штрихкод не получается, отметьте это кнопкой ниже. Все повторы и ошибки сохраняются отдельно.</p>
+  <p>Если считать штрихкод не получается, отметьте это кнопкой ниже. При завершении будет сохранён только итоговый результат проверки. Время задания включает повторы.</p>
   <div v-show="scanning" class="barcode-camera">
    <video ref="videoElement" autoplay muted playsinline></video>
    <div class="barcode-guide" aria-hidden="true"></div>

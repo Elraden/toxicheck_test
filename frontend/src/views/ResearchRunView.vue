@@ -9,7 +9,7 @@ import { getIngredient, type IngredientDetail } from '@/services/backendApi';
 import { rulePresentation } from '@/services/ingredientPresentation';
 import ResearchBarcode from '@/components/ResearchBarcode.vue';
 import ResearchAnswers from '@/components/ResearchAnswers.vue';
-import { researchWrite, photoUrl, fileData, duration, stageNames, attemptNames, type Answers, type Attempt, type ResearchRun } from '@/services/research';
+import { researchWrite, photoUrl, fileData, duration, stageNames, type Answers, type Attempt, type ResearchRun } from '@/services/research';
 import '@/research.css';
 
 const route = useRoute(), router = useRouter();
@@ -34,8 +34,14 @@ const clock = computed(() => {
   return start ? duration(Math.max(0, now.value - Date.parse(start))) : '0 с';
 });
 const chosen = computed(() => run.value?.attempts.find(item => item.id === selectedAttempt.value));
+const labelingPhotos = computed(() => {
+  const photos=run.value?.photos||[];
+  const accepted=run.value?.attempts.find(a=>a.id===run.value?.selected_attempt_id)||run.value?.attempts.at(-1);
+  return accepted ? photos.filter(p=>p.id===accepted.photo_id) : photos.slice(-1);
+});
+const ocrProcessing = computed(() => run.value?.attempts.some(a=>a.status==='processing'));
 const answered = computed(() => codes.value.every(code => answers.value[code]));
-const searchPending = computed(() => run.value?.stage === 'app_ready' && run.value.scenario === 'comparison' && run.value.external_search_used == null);
+const searchPending = computed(() => run.value?.stage === 'app_ready' && run.value.scenario === 'comparison' && !run.value.manual_skipped && run.value.external_search_used == null);
 const step = computed(() => {
   const stage = run.value?.stage || '';
   if(searchPending.value)return 'Дополнительный вопрос · Ручная проверка';
@@ -52,7 +58,7 @@ async function load() {
     run.value = value;
     answers.value = { ...(value.stage === 'manual_active' ? value.manual_answers : {}) };
     external.value = value.external_search_used == null ? '' : String(value.external_search_used);
-    selectedAttempt.value = value.selected_attempt_id || value.attempts.at(-1)?.id || '';
+    selectedAttempt.value = value.stage==='app_active' ? value.attempts.at(-1)?.id || '' : value.selected_attempt_id || value.attempts.at(-1)?.id || '';
     label.value = value.user_label_text || '';
     dirty = false;
   } catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось открыть проверку'; }
@@ -88,6 +94,7 @@ function saveDraft(): Promise<void> {
 }
 async function stage(action: string): Promise<boolean> {
   if (!run.value || busy.value) return false;
+  if (action.startsWith('skip_') && !window.confirm('Пропустить этот этап? Его время не будет измерено.')) return false;
   busy.value = true; error.value = ''; clearTimeout(draftTimer);
   try {
     // The final Manual request saves the current answers and stops the timer
@@ -124,7 +131,7 @@ async function selectFile(event: Event, captureSource: 'native_camera' | 'file')
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = '';
-  if (!file || busy.value || pendingTiming.value || preparingPhoto.value) return;
+  if (!file || busy.value || pendingTiming.value || preparingPhoto.value || ocrProcessing.value) return;
   const version = ++photoVersion;
   preparingPhoto.value = true; error.value = '';
   try {
@@ -132,19 +139,19 @@ async function selectFile(event: Event, captureSource: 'native_camera' | 'file')
     if (version !== photoVersion) return;
     originalPhoto = image; rotation = 0;
     photo.value = image; selectedFile.value = file.name; source.value = captureSource;
-    photoId.value = null; attemptId.value = null;
+    photoId.value = null; attemptId.value = null; selectedAttempt.value=''; notice.value='';
   } catch (e) { if(version === photoVersion) error.value = e instanceof Error ? e.message : 'Не удалось открыть фото'; }
   finally { if(version === photoVersion) preparingPhoto.value = false; }
 }
 async function rotatePhoto(turns: number) {
-  if (!originalPhoto || busy.value || pendingTiming.value || preparingPhoto.value) return;
+  if (!originalPhoto || busy.value || pendingTiming.value || preparingPhoto.value || ocrProcessing.value) return;
   const version = ++photoVersion, nextRotation = rotation + turns;
   preparingPhoto.value = true; error.value = '';
   try {
     const image = nextRotation % 4 === 0 ? originalPhoto : await prepareLabelImage(originalPhoto, nextRotation);
     if (version !== photoVersion) return;
     rotation = nextRotation; photo.value = image;
-    photoId.value = null; attemptId.value = null;
+    photoId.value = null; attemptId.value = null; selectedAttempt.value=''; notice.value='';
   } catch (e) { if(version === photoVersion) error.value = e instanceof Error ? e.message : 'Не удалось повернуть фото'; }
   finally { if(version === photoVersion) preparingPhoto.value = false; }
 }
@@ -172,7 +179,7 @@ async function retryTiming() {
   finally { busy.value = false; }
 }
 async function analyze() {
-  if (!run.value || !photo.value || busy.value || preparingPhoto.value || pendingTiming.value) return;
+  if (!run.value || !photo.value || busy.value || preparingPhoto.value || pendingTiming.value || ocrProcessing.value) return;
   busy.value = true; error.value = '';
   // Authorize before the measurement. Then count upload, processing and result rendering.
   try {
@@ -182,6 +189,7 @@ async function analyze() {
     if (dirty) throw new Error('Сначала сохраните ответы перед анализом.');
     await ensureGuestSession();
     const freshAttempt = !attemptId.value;
+    selectedAttempt.value=''; notice.value='';
     const start = performance.now();
     photoId.value ||= crypto.randomUUID();
     await researchWrite(`/runs/${runId.value}/photos`, { id: photoId.value, image_base64: photo.value });
@@ -197,13 +205,13 @@ async function analyze() {
       pendingTiming.value = { id: result.id, ms: Math.round(performance.now() - start) };
       await sendTiming();
     }
-    notice.value = result.result?.analysis ? 'Результат сохранён. Изучите состав и персональные предупреждения.' : 'Попытка сохранена. Можно повторить анализ или завершить проверку.';
+    notice.value = result.status==='success' && result.result?.analysis ? 'Изучите состав и персональные предупреждения. При завершении будет принят этот результат.' : 'Не получен готовый результат. Можно повторить анализ или завершить проверку с ошибкой.';
   } catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось выполнить анализ. Загрузите состояние проверки перед повтором.'; }
   finally { busy.value = false; }
 }
 async function recover(attempt: Attempt) {
   busy.value = true; error.value = '';
-  try { run.value = await researchWrite<ResearchRun>(`/runs/${runId.value}/attempts/${attempt.id}/recover`); }
+  try { run.value = await researchWrite<ResearchRun>(`/runs/${runId.value}/attempts/${attempt.id}/recover`); selectedAttempt.value=run.value.attempts.at(-1)?.id||''; }
   catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось восстановить'; }
   finally { busy.value = false; }
 }
@@ -232,7 +240,8 @@ onBeforeUnmount(() => { photoVersion++; clearInterval(ticker); clearTimeout(draf
         <p v-if="run.stage==='barcode_ready'">Теперь отдельно проверьте штрихкод того же товара. Таймер начнётся при нажатии «Начать сканирование штрихкода».</p>
         <p v-if="run.stage==='barcode_active'&&run.barcode_started_at" class="research-timer">Время этапа: {{duration(Math.max(0,now-Date.parse(run.barcode_started_at)))}}</p>
         <ResearchBarcode :run-id="run.id" :attempts="run.barcode_attempts||[]" :begin="beginBarcode" @updated="load" @busy-change="barcodeBusy=$event" />
-        <button v-if="run.stage==='barcode_active'" class="research-primary" :disabled="busy||barcodeBusy||!run.barcode_attempts?.length||run.barcode_attempts.some(a=>['scanning','lookup'].includes(a.status)||(a.status==='success'&&!a.displayed_at))" @click="stage('finish_barcode')">Завершить Barcode и перейти к разметке</button>
+        <button v-if="run.stage==='barcode_ready'" :disabled="busy||barcodeBusy" @click="stage('skip_barcode')">Пропустить проверку штрихкода</button>
+        <button v-if="run.stage==='barcode_active'" class="research-primary" :disabled="busy||barcodeBusy||!run.barcode_attempts?.length||run.barcode_attempts.some(a=>['scanning','lookup'].includes(a.status))||(run.barcode_attempts.at(-1)?.status==='success'&&!run.barcode_attempts.at(-1)?.displayed_at)" @click="stage('finish_barcode')">Завершить Barcode и перейти к разметке</button>
       </template>
       <p v-if="active" class="research-timer">Время задания: {{ clock }}</p>
       <p class="muted" v-if="active">Таймер продолжает идти при поиске в интернете и переходе в другую вкладку. Точное время фиксируется при завершении на сервере.</p>
@@ -248,32 +257,33 @@ onBeforeUnmount(() => { photoVersion++; clearInterval(ticker); clearTimeout(draf
           <p>Изучите полный состав на упаковке. Обратите внимание на незнакомые ингредиенты и определите, присутствуют ли выбранные E-добавки, в том числе под альтернативными названиями.</p>
           <p>При необходимости используйте поиск в интернете и справочники. Не используйте автоматические анализаторы состава.</p>
           <button class="research-primary" :disabled="busy" @click="stage('start_manual')">Начать ручную проверку</button>
+          <button :disabled="busy" @click="stage('skip_manual')">Пропустить ручную проверку</button>
         </template>
-        <template v-else><p>Теперь проверьте {{ run.scenario === 'comparison' ? 'тот же продукт' : 'продукт' }} через ToxiCheck. После распознавания изучите полный результат, включая ингредиенты и предупреждения.</p><button class="research-primary" :disabled="busy" @click="stage('start_app')">Начать проверку ToxiCheck</button></template>
+        <template v-else><p>Теперь проверьте {{ run.scenario === 'comparison' ? 'тот же продукт' : 'продукт' }} через ToxiCheck. После распознавания изучите полный результат, включая ингредиенты и предупреждения.</p><button class="research-primary" :disabled="busy" @click="stage('start_app')">Начать проверку ToxiCheck</button><button :disabled="busy" @click="stage('skip_app')">Пропустить проверку OCR</button></template>
       </div>
       <section v-if="run.stage === 'app_active'" class="research-card">
         <h2>Фото полного состава</h2><p>Снимите этикетку целиком и убедитесь, что текст читается. Снимок сохранится для проверки командой.</p>
         <div class="research-actions">
-          <button :disabled="busy || preparingPhoto || !!pendingTiming" @click="camera">{{photo?'Переснять фото':'Сфотографировать'}}</button>
-          <button :disabled="busy || preparingPhoto || !!pendingTiming" @click="galleryInput?.click()">{{photo?'Заменить фото':'Выбрать фото'}}</button>
+          <button :disabled="busy || preparingPhoto || !!pendingTiming || ocrProcessing" @click="camera">{{photo?'Переснять фото':'Сфотографировать'}}</button>
+          <button :disabled="busy || preparingPhoto || !!pendingTiming || ocrProcessing" @click="galleryInput?.click()">{{photo?'Заменить фото':'Выбрать фото'}}</button>
         </div>
         <input ref="galleryInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="selectFile($event,'file')">
         <input ref="fileInput" type="file" accept="image/*" capture="environment" hidden @change="selectFile($event,'native_camera')">
         <img v-if="photo" :src="photo" class="research-photo" :alt="selectedFile">
         <p v-if="preparingPhoto" role="status">Подготавливаем фото…</p>
         <div v-if="photo" class="research-actions" role="group" aria-label="Поворот фото">
-          <button type="button" :disabled="busy || preparingPhoto || !!pendingTiming" aria-label="Повернуть влево" title="Повернуть влево" @click="rotatePhoto(-1)"><RotateCcw :size="22" /></button>
-          <button type="button" :disabled="busy || preparingPhoto || !!pendingTiming" aria-label="Повернуть вправо" title="Повернуть вправо" @click="rotatePhoto(1)"><RotateCw :size="22" /></button>
+          <button type="button" :disabled="busy || preparingPhoto || !!pendingTiming || ocrProcessing" aria-label="Повернуть влево" title="Повернуть влево" @click="rotatePhoto(-1)"><RotateCcw :size="22" /></button>
+          <button type="button" :disabled="busy || preparingPhoto || !!pendingTiming || ocrProcessing" aria-label="Повернуть вправо" title="Повернуть вправо" @click="rotatePhoto(1)"><RotateCw :size="22" /></button>
         </div>
-        <button v-if="photo" class="research-primary" :disabled="busy || preparingPhoto || !!pendingTiming" @click="analyze">Распознать состав</button>
-        <div v-if="run.attempts.length" class="research-form">
-          <label>Попытка анализа<select v-model="selectedAttempt"><option v-for="(item, index) in run.attempts" :key="item.id" :value="item.id">{{ index + 1 }} · {{ attemptNames[item.status] }}</option></select></label>
+        <button v-if="photo" class="research-primary" :disabled="busy || preparingPhoto || !!pendingTiming || ocrProcessing" @click="analyze">Распознать состав</button>
+        <div v-if="chosen" class="research-form">
+          <h2>Текущий результат OCR</h2>
           <template v-if="chosen">
             <p v-if="chosen.status==='success' && chosen.result?.analysis" class="research-note" role="status">App E2E: {{duration(chosen.app_e2e_ms ?? (pendingTiming?.id===chosen.id ? pendingTiming.ms : null))}}</p>
             <p v-if="chosen.error" class="research-note">{{ chosen.error }}</p>
             <button v-if="!chosen.displayed_at && !pendingTiming" :disabled="busy" @click="recover(chosen)">{{ chosen.status === 'processing' ? 'Прервать зависшую попытку' : 'Продолжить с сохранённым результатом' }}</button>
             <p v-if="chosen.status === 'processing'" class="muted">После потери связи обновите состояние. Если обработка не завершилась, прервите попытку перед повтором.</p>
-            <template v-if="chosen.result?.analysis">
+            <template v-if="chosen.status==='success' && chosen.result?.analysis">
               <h2>{{ chosen.result.analysis.verdict.title }}</h2><p>{{ chosen.result.analysis.verdict.description }}</p>
               <p v-if="chosen.result.matched_restrictions.length" class="research-error">Найдены ингредиенты из ваших исключений: {{ chosen.result.matched_restrictions.join(', ') }}</p>
               <details v-for="item in chosen.result.analysis.matched" :key="`${item.ingredient_id}-${item.raw_text}`" @toggle="($event.target as HTMLDetailsElement).open && ingredient(item.ingredient_id)">
@@ -297,12 +307,12 @@ onBeforeUnmount(() => { photoVersion++; clearInterval(ticker); clearTimeout(draf
       <section v-if="run.stage === 'app_active'" class="research-card">
         <p>Изучите результат анализа, включая персональные предупреждения. Повторно вводить ответы по E-добавкам не нужно. Если анализ не удался, можно повторить попытку или завершить проверку с сохранением ошибки.</p>
         <p class="muted" role="status">{{ notice }}</p>
-        <button class="research-primary" :disabled="busy || !chosen?.displayed_at || chosen?.status === 'processing' || !!pendingTiming" @click="stage('finish_app')">Завершить проверку и остановить таймер</button>
+        <button class="research-primary" :disabled="busy || preparingPhoto || ocrProcessing || !chosen?.displayed_at || chosen?.status === 'processing' || !!pendingTiming" @click="stage('finish_app')">{{chosen && chosen.status!=='success' ? 'Завершить с ошибкой и остановить таймер' : 'Завершить проверку и остановить таймер'}}</button>
       </section>
       <form v-if="run.stage === 'labeling'" class="research-card research-form" @submit.prevent="stage('annotate')">
         <h2>Перенесите состав с этикетки</h2><p>Таймеры остановлены. Введите состав так, как он указан производителем: не заменяйте названия E-кодами и не исправляйте формулировки.</p>
         <p>Разметка необязательна. Результаты предыдущих этапов уже сохранены.</p>
-        <a v-for="item in run.photos" :key="item.id" :href="photoUrl(run.id, item.id)" target="_blank" rel="noopener"><img class="research-photo" :src="photoUrl(run.id, item.id)" alt="Исходная этикетка — открыть крупнее"></a>
+        <a v-for="item in labelingPhotos" :key="item.id" :href="photoUrl(run.id, item.id)" target="_blank" rel="noopener"><img class="research-photo" :src="photoUrl(run.id, item.id)" alt="Исходная этикетка — открыть крупнее"></a>
         <label>Полный состав<textarea v-model="label" maxlength="30000" :disabled="skip || busy" :required="!skip" placeholder="Введите текст с оригинальной этикетки"></textarea></label>
         <label class="research-check"><input v-model="skip" type="checkbox" :disabled="busy">Пропустить разметку</label>
         <button class="research-primary" :disabled="busy">Сохранить и завершить исследование</button>

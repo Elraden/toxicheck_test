@@ -124,7 +124,7 @@ onMounted(initialize);
         <button :disabled="busy" @click="detail = null; task(() => loadRows(false))">← К списку проверок</button>
         <section class="research-card"><h2>{{ detail.case_title }}</h2><p>{{ detail.study_title }} · {{ stageNames[detail.stage] }}</p>
           <p class="muted research-prewrap">Проверка: {{ detail.id }}<br>Участник: P-{{ String(detail.participant_number).padStart(6,"0") }} ({{ detail.participant_id }})<br>Этикетка: {{ detail.case_id }}<br>Протокол: {{ detail.protocol_version }}</p>
-          <p>Ручной этап: {{ duration(detail.manual_duration_ms) }} · ToxiCheck: {{ duration(detail.app_duration_ms) }}</p>
+          <p>Ручной этап: {{ detail.manual_skipped?'Пропущен':duration(detail.manual_duration_ms) }} · ToxiCheck: {{ duration(detail.app_duration_ms) }}</p>
           <p>Исключения: {{ detail.exclusions.map(x => x.e_code).join(', ') || 'Нет' }}</p>
         </section>
         <div class="research-grid">
@@ -147,16 +147,18 @@ onMounted(initialize);
         <section class="research-card"><h2>Ответы и автоматический анализ</h2>
           <button v-if="!reveal" :disabled="busy" @click="openRun(detail.id, true)">Раскрыть ответы и результат ToxiCheck</button>
           <template v-else>
-            <div v-for="answer in originalAnswers" :key="answer.code" class="research-list-row"><strong>{{ answer.code }}</strong><span>Вручную: {{ answer.manual ? answerNames[answer.manual] : 'Нет ответа' }}</span><span>ToxiCheck: {{ answer.app ? answerNames[answer.app] : 'Нет ответа' }}</span></div>
+            <div v-for="answer in originalAnswers" :key="answer.code" class="research-list-row"><strong>{{ answer.code }}</strong><span>Вручную: {{ answer.manual ? answerNames[answer.manual] : 'Нет ответа' }}</span><span>OCR: {{ detail.attempts[0]?.status==='success' && detail.attempts[0]?.result?.analysis ? (detail.attempts[0]?.result?.matched_restrictions?.includes(answer.code) ? 'Обнаружена' : 'Не обнаружена') : 'Нет результата' }}</span></div>
             <p>Поиск в интернете: {{ detail.external_search_used === null ? 'Нет ответа' : detail.external_search_used ? 'Да' : 'Нет' }}</p>
           </template>
-          <details v-for="(attempt,index) in detail.attempts" :key="attempt.id"><summary>Попытка {{ index + 1 }} · {{ attemptNames[attempt.status] }} {{ detail.selected_attempt_id === attempt.id ? '· Выбрана участником' : '' }}</summary>
-            <p>App E2E: {{ duration(attempt.app_e2e_ms) }} · Сервер: {{ duration(attempt.server_processing_ms) }}</p>
+          <p v-if="detail.app_skipped">OCR пропущен.</p>
+          <details v-for="attempt in detail.attempts" :key="attempt.id"><summary>Результат OCR · {{ attemptNames[attempt.status] }}</summary>
+            <p>{{attempt.status==='success'?'App E2E':'Время до сообщения об ошибке'}}: {{ duration(attempt.app_e2e_ms) }} · Сервер: {{ duration(attempt.server_processing_ms) }}</p>
             <p v-if="attempt.error" class="research-error">{{ attempt.error }}</p>
             <p class="muted research-prewrap">Фото: {{ attempt.photo_id }}<br>Приложение: {{ attempt.app_version }}<br>Алгоритм: {{ attempt.pipeline_version }}<br>Каталог: {{ attempt.catalog_version }}</p>
             <template v-if="reveal"><p>Найдены E-коды: {{ attempt.result?.app_detected_e_codes.join(', ') || 'Нет' }}</p><p>Совпали с исключениями: {{ attempt.result?.matched_restrictions.join(', ') || 'Нет' }}</p><pre>{{ JSON.stringify(attempt.result, null, 2) }}</pre></template>
           </details>
         </section>
+        <p v-if="detail.barcode_skipped">Проверка штрихкода пропущена.</p>
         <section v-if="detail.barcode_attempts?.length" class="research-card"><h2>Проверка штрихкода</h2><p>Длительность этапа: {{duration(detail.barcode_duration_ms)}}</p><details v-for="attempt in detail.barcode_attempts" :key="attempt.id"><summary>{{attempt.status}} · {{attempt.barcode||'Код не найден'}} · {{duration(attempt.total_ms)}}</summary><pre>{{JSON.stringify(attempt,null,2)}}</pre></details></section>
         <details class="research-card"><summary>Связать с другой проверкой той же этикетки</summary><p>Только после сравнения фотографий. Один штрихкод не гарантирует одинаковый состав.</p><label>case_id существующей этикетки<input v-model="linkCase"></label><button :disabled="busy" @click="link">Связать</button></details>
         <details class="research-card"><summary>Журнал изменений</summary><div v-for="event in detail.audit" :key="event.id" class="research-list-row"><span>{{ event.event }}<small>{{ new Date(event.created_at).toLocaleString('ru') }} · {{ event.actor_id }}</small></span><details><summary>Подробности</summary><pre>{{ JSON.stringify(event.details, null, 2) }}</pre></details></div></details>
@@ -168,7 +170,7 @@ onMounted(initialize);
         </details>
         <form class="research-card research-form" @submit.prevent="task(() => loadRows())"><h2>Проверки участников</h2>
           <div class="research-grid"><label>Исследование<select v-model="studyId"><option value="">Все</option><option v-for="item in studies" :key="item.id" :value="item.id">{{ item.title }}</option></select></label><label>Этап<select v-model="stage"><option value="">Все</option><option v-for="(name,key) in stageNames" :key="key" :value="key">{{ name }}</option></select></label><label>Проверка эталона<select v-model="validationStatus"><option value="">Все</option><option v-for="(name,key) in validationNames" :key="key" :value="key">{{ name }}</option></select></label><label>Номер или ID участника<input v-model="participantId" placeholder="Все участники"></label><label>case_id<input v-model="caseId" placeholder="Все этикетки"></label><label>С даты<input v-model="since" type="date"></label><label>По дату<input v-model="until" type="date"></label></div>
-          <label class="research-check"><input v-model="errorsOnly" type="checkbox">Только с ошибками, прерываниями или повторными снимками</label><button :disabled="busy">Применить фильтры</button>
+          <label class="research-check"><input v-model="errorsOnly" type="checkbox">Только с итоговыми ошибками или прерываниями</label><button :disabled="busy">Применить фильтры</button>
         </form>
         <p>Найдено проверок: {{ total }}</p>
         <button v-for="row in rows" :key="row.id" class="research-card research-choice" style="width:100%" :disabled="busy" @click="openRun(row.id)"><strong>{{ row.case_title }}</strong><span>{{ row.study_title }} · {{ stageNames[row.stage] }} · {{ validationNames[row.validation_status || 'unreviewed'] }}</span><small>Участник P-{{ String(row.participant_number).padStart(6,"0") }} · {{ new Date(row.created_at).toLocaleString('ru') }} · Фото: {{ row.photo_count }}</small></button>
