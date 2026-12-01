@@ -35,6 +35,27 @@ class ResearchRulesTests(unittest.TestCase):
         self.assertEqual(result['stage'], 'app_ready')
         self.assertEqual(result['manual_duration_ms'], 42000)
 
+    def test_ocr_finish_does_not_require_or_overwrite_answers(self):
+        attempt_id = uuid4()
+        run = {**self.run, 'stage': 'app_active', 'app_started_at': self.now - timedelta(seconds=12),
+               'manual_answers': {'E202': 'unknown'}, 'app_answers': {'E202': 'absent'}}
+        for required, expected in ((True, 'barcode_ready'), (False, 'labeling')):
+            for answers in ({}, {'E202': 'present'}):
+                changes = transition({**run, 'barcode_required': required}, StageInput(
+                    revision=2, action='finish_app', selected_attempt_id=attempt_id, answers=answers), self.now)
+                self.assertEqual(changes['stage'], expected)
+                self.assertEqual(changes['app_duration_ms'], 12000)
+                self.assertEqual(changes['selected_attempt_id'], attempt_id)
+                self.assertNotIn('app_answers', changes)
+                self.assertNotIn('manual_answers', changes)
+                self.assertNotIn('external_search_used', changes)
+                self.assertEqual({**run, **changes}['app_answers'], {'E202': 'absent'})
+
+    def test_legacy_ocr_draft_does_not_overwrite_answers(self):
+        run = {**self.run, 'stage': 'app_active', 'app_answers': {'E202': 'absent'}}
+        changes = transition(run, StageInput(revision=2, action='save_app', answers={'E202': 'present'}), self.now)
+        self.assertEqual(changes, {})
+
     def test_no_skipping_stages_or_stale_overwrite(self):
         for action in ('start_app', 'annotate', 'finish_app'):
             with self.assertRaises(HTTPException) as error:

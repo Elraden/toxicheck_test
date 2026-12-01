@@ -43,7 +43,7 @@ async function load() {
     await ensureGuestSession();
     const value = await request<ResearchRun>(`/research/runs/${runId.value}`);
     run.value = value;
-    answers.value = { ...(value.stage === 'manual_active' ? value.manual_answers : value.app_answers) };
+    answers.value = { ...(value.stage === 'manual_active' ? value.manual_answers : {}) };
     external.value = value.external_search_used === null ? '' : String(value.external_search_used);
     selectedAttempt.value = value.selected_attempt_id || value.attempts.at(-1)?.id || '';
     label.value = value.user_label_text || '';
@@ -60,15 +60,15 @@ function queueDraft(value?: Answers) {
 function saveDraft(): Promise<void> {
   if (writing) return writing;
   writing = (async () => {
-    if (!run.value || !active.value) return;
+    if (!run.value || run.value.stage !== 'manual_active') return;
     saving.value = true;
     try {
       while (dirty) {
         dirty = false;
         const current: ResearchRun | null = run.value;
-        if (!current) return;
+        if (!current || current.stage !== 'manual_active') return;
         const result: ResearchRun = await researchWrite<ResearchRun>(`/runs/${runId.value}/stage`, {
-          revision: current.revision, action: current.stage === 'manual_active' ? 'save_manual' : 'save_app',
+          revision: current.revision, action: 'save_manual',
           answers: { ...answers.value }, external_search_used: external.value ? external.value === 'true' : null
         });
         run.value = result;
@@ -87,12 +87,13 @@ async function stage(action: string) {
     else if (writing) await writing;
     if (dirty && action !== 'abort') throw new Error('Сначала сохраните ответы или загрузите актуальные данные.');
     run.value = await researchWrite<ResearchRun>(`/runs/${runId.value}/stage`, {
-      revision: run.value.revision, action, answers: answers.value,
+      revision: run.value.revision, action,
+      ...(run.value.stage === 'manual_active' ? { answers: answers.value } : {}),
       external_search_used: external.value ? external.value === 'true' : null,
       selected_attempt_id: selectedAttempt.value || null, user_label_text: label.value, skip_label: skip.value,
       reason: action === 'abort' ? 'Участник завершил проверку досрочно' : ''
     });
-    answers.value = { ...(run.value.stage === 'manual_active' ? run.value.manual_answers : run.value.app_answers) };
+    answers.value = { ...(run.value.stage === 'manual_active' ? run.value.manual_answers : {}) };
     notice.value = ''; window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось сохранить этап'; }
   finally { busy.value = false; }
@@ -145,7 +146,7 @@ async function analyze() {
       await sendTiming();
     }
     attemptId.value = null;
-    notice.value = 'Результат сохранён. Изучите состав и зафиксируйте ответы.';
+    notice.value = result.result?.analysis ? 'Результат сохранён. Изучите состав и персональные предупреждения.' : 'Попытка сохранена. Можно повторить анализ или завершить проверку.';
   } catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось выполнить анализ. Загрузите состояние проверки перед повтором.'; }
   finally { busy.value = false; }
 }
@@ -213,16 +214,21 @@ onBeforeUnmount(() => { clearInterval(ticker); clearTimeout(draftTimer); });
           </template>
         </div>
       </section>
-      <section v-if="active" class="research-card">
+      <section v-if="run.stage === 'manual_active'" class="research-card">
         <h2>Какие добавки присутствуют?</h2><p>Учитывайте альтернативные названия. Завершайте проверку после изучения всего состава.</p>
         <ResearchAnswers :codes="codes" :model-value="answers" :disabled="busy" @update:model-value="queueDraft" />
-        <label v-if="run.stage === 'manual_active'">Использовали поиск в интернете?<select v-model="external" :disabled="busy" @change="queueDraft()"><option value="">Выберите ответ</option><option value="false">Нет</option><option value="true">Да</option></select></label>
+        <label>Использовали поиск в интернете?<select v-model="external" :disabled="busy" @change="queueDraft()"><option value="">Выберите ответ</option><option value="false">Нет</option><option value="true">Да</option></select></label>
         <p class="muted" role="status">{{ saving ? 'Сохраняем ответы…' : notice }}</p>
-        <button class="research-primary" :disabled="busy || !answered || (run.stage === 'manual_active' ? !external : !chosen?.displayed_at)" @click="stage(run.stage === 'manual_active' ? 'finish_manual' : 'finish_app')">Завершить проверку и остановить таймер</button>
+        <button class="research-primary" :disabled="busy || !answered || !external" @click="stage('finish_manual')">Завершить проверку и остановить таймер</button>
+      </section>
+      <section v-if="run.stage === 'app_active'" class="research-card">
+        <p>Изучите результат анализа, включая персональные предупреждения. Повторно вводить ответы по E-добавкам не нужно. Если анализ не удался, можно повторить попытку или завершить проверку с сохранением ошибки.</p>
+        <p class="muted" role="status">{{ notice }}</p>
+        <button class="research-primary" :disabled="busy || !chosen?.displayed_at || chosen?.status === 'processing' || !!pendingTiming" @click="stage('finish_app')">Завершить проверку и остановить таймер</button>
       </section>
       <form v-if="run.stage === 'labeling'" class="research-card research-form" @submit.prevent="stage('annotate')">
         <h2>Перенесите состав с этикетки</h2><p>Таймеры остановлены. Введите состав так, как он указан производителем: не заменяйте названия E-кодами и не исправляйте формулировки.</p>
-        <p>Разметка необязательна. Ваши ответы уже сохранены.</p>
+        <p>Разметка необязательна. Результаты предыдущих этапов уже сохранены.</p>
         <a v-for="item in run.photos" :key="item.id" :href="photoUrl(run.id, item.id)" target="_blank" rel="noopener"><img class="research-photo" :src="photoUrl(run.id, item.id)" alt="Исходная этикетка — открыть крупнее"></a>
         <label>Полный состав<textarea v-model="label" maxlength="30000" :disabled="skip || busy" :required="!skip" placeholder="Введите текст с оригинальной этикетки"></textarea></label>
         <label class="research-check"><input v-model="skip" type="checkbox" :disabled="busy">Пропустить разметку</label>

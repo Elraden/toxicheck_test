@@ -137,3 +137,39 @@ test('participant chooses product and E-codes on starting a new task',async({pag
  await expect.poll(()=>state.starts[0]).toMatchObject({assignment_id:'task1',title:'Хлеб ржаной',exclusion_codes:['E216']});
  await expect(page.getByRole('heading',{name:'Шаг 1 из 4 · Самостоятельная проверка'})).toBeVisible();
 });
+
+test('research OCR needs a displayed attempt, not repeated E-additive answers',async({page})=>{
+ const run={id:'ocr-run',participant_id:participant,participant_number:127,enrollment_id:enrollment,
+  stage:'app_active',scenario:'comparison',revision:2,barcode_required:true,app_started_at:new Date().toISOString(),
+  exclusions:[{e_code:'E216'}],attempts:[],photos:[],barcode_attempts:[],manual_answers:{E216:'absent'},app_answers:{E216:'present'}};
+ const actions=[];
+ await page.route('**/api/**',async route=>{
+  const request=route.request(),path=new URL(request.url()).pathname;
+  if(path==='/api/auth/session')return route.fulfill({json:session});
+  if(path==='/api/research/runs/ocr-run')return route.fulfill({json:run});
+  if(path==='/api/research/runs/ocr-run/stage'){
+   actions.push(request.postDataJSON());run.stage='barcode_ready';run.revision++;
+   return route.fulfill({json:run});
+  }
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/app/research/ocr-run');
+ const finish=page.getByRole('button',{name:'Завершить проверку и остановить таймер'});
+ await expect(page.getByRole('heading',{name:'Какие добавки присутствуют?'})).toHaveCount(0);
+ await expect(finish).toBeDisabled();
+ const attempt={id:'ocr-attempt',status:'success',displayed_at:null,result:{
+  raw_ingredient_text:'E216',matched_restrictions:['E216'],analysis:{
+   verdict:{title:'Результат анализа',description:'Найдена добавка'},matched:[],unmatched:[]}}};
+ run.attempts=[attempt];
+ await page.reload();
+ await expect(page.getByRole('heading',{name:'Результат анализа'})).toBeVisible();
+ await expect(finish).toBeDisabled();
+ attempt.displayed_at=new Date().toISOString();
+ await page.reload();
+ await expect(finish).toBeEnabled();
+ await finish.click();
+ await expect(page.getByRole('button',{name:'Перейти к проверке штрихкода'})).toBeVisible();
+ expect(actions).toHaveLength(1);
+ expect(actions[0]).toMatchObject({action:'finish_app',selected_attempt_id:'ocr-attempt'});
+ expect(actions[0]).not.toHaveProperty('answers');
+});

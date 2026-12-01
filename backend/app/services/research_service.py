@@ -50,24 +50,29 @@ def transition(run: dict, payload: StageInput, now: datetime) -> dict:
                 'barcode_duration_ms': max(0,round((now-run['barcode_started_at']).total_seconds()*1000))}
     if valid.get(action) != stage:
         raise HTTPException(409, 'Этот шаг сейчас недоступен.')
-    if action.startswith(('save_', 'finish_')):
+    if action == 'save_app':
+        # Compatibility with older clients: acknowledge the legacy draft action
+        # without collecting or overwriting historical OCR answers.
+        return {}
+    if action == 'finish_app':
+        # OCR detection is stored on the attempt, not in participant answers.
+        return {'app_finished_at': now,
+                'app_duration_ms': max(0, round((now - run['app_started_at']).total_seconds() * 1000)),
+                'stage': 'barcode_ready' if run.get('barcode_required') else 'labeling',
+                'selected_attempt_id': payload.selected_attempt_id}
+    if action in ('save_manual', 'finish_manual'):
         keys = {item['e_code'] for item in run['exclusions']}
         if not set(payload.answers).issubset(keys):
             raise HTTPException(422, 'Ответы содержат добавки вне условий проверки.')
-        if action.startswith('finish_') and set(payload.answers) != keys:
+        if action == 'finish_manual' and set(payload.answers) != keys:
             raise HTTPException(422, 'Выберите ответ для каждой добавки, включая «Не удалось определить».')
-        method = 'manual' if action.endswith('manual') else 'app'
-        changes = {f'{method}_answers': payload.answers}
-        if method == 'manual':
-            changes['external_search_used'] = payload.external_search_used
-        if action.startswith('finish_'):
-            if method == 'manual' and payload.external_search_used is None:
+        changes = {'manual_answers': payload.answers, 'external_search_used': payload.external_search_used}
+        if action == 'finish_manual':
+            if payload.external_search_used is None:
                 raise HTTPException(422, 'Укажите, использовали ли поиск в интернете.')
-            changes.update({f'{method}_finished_at': now,
-                            f'{method}_duration_ms': max(0, round((now - run[f'{method}_started_at']).total_seconds() * 1000)),
-                            'stage': 'app_ready' if method == 'manual' else ('barcode_ready' if run.get('barcode_required') else 'labeling')})
-            if method == 'app':
-                changes['selected_attempt_id'] = payload.selected_attempt_id
+            changes.update({'manual_finished_at': now,
+                            'manual_duration_ms': max(0, round((now - run['manual_started_at']).total_seconds() * 1000)),
+                            'stage': 'app_ready'})
         return changes
     if action == 'start_manual':
         return {'stage': 'manual_active', 'manual_started_at': now}
@@ -202,7 +207,8 @@ class ResearchService:
             is_json = field.endswith('_answers')
             params[field] = encoded(value) if is_json else value
             setters.append(f'{field}=CAST(:{field} AS jsonb)' if is_json else f'{field}=:{field}')
-        await self.db.execute(text('UPDATE research.runs SET ' + ','.join(setters) + ',revision=revision+1,updated_at=now() WHERE id=:id'), params)
+        setters.extend(['revision=revision+1', 'updated_at=now()'])
+        await self.db.execute(text('UPDATE research.runs SET ' + ','.join(setters) + ' WHERE id=:id'), params)
         await self.audit(user_id, payload.action, run_id)
         return await self.detail(run_id, user_id)
 
