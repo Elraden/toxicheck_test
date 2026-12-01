@@ -16,6 +16,7 @@ async function mock(page,completed=false){
   if(path.endsWith('/rating')){
    state.ratings.push(route.request().postDataJSON());
    data.rating=state.ratings.at(-1).score;
+   for(const task of data.tasks)task.timings={manual_duration_ms:48200,app_duration_ms:19400,ocr_e2e_ms:9200,barcode_e2e_ms:null,barcode_required:true};
    return route.fulfill({json:{saved:true}});
   }
   if(path==='/api/research/runs'&&route.request().method()==='POST'){
@@ -49,12 +50,15 @@ test('rating is offered once after all tasks and zero can be submitted',async({p
  const state=await mock(page,true);
  await page.goto('/app/research/tasks/'+enrollment);
  await expect(page.getByRole('button',{name:'Сохранить оценку'})).toBeDisabled();
+ await expect(page.getByRole('heading',{name:'Итоговое время'})).toHaveCount(0);
  await page.getByRole('radio',{name:'0',exact:true}).check();
  await expect(page.getByLabel('Что повлияло на вашу оценку?')).toBeVisible();
  await expect(page.getByRole('button',{name:'Сохранить оценку'})).toBeEnabled();
  await page.getByRole('button',{name:'Сохранить оценку'}).click();
  await expect(page.getByText('Ваша оценка удовлетворённости: 0 из 10.',{exact:false})).toBeVisible();
  expect(state.ratings).toEqual([{score:0}]);
+ await expect(page.getByText('App E2E OCR: 9.2 с',{exact:true})).toHaveCount(2);
+ await expect(page.getByText('App E2E Barcode: Нет замера',{exact:true})).toHaveCount(2);
  await page.reload();
  await expect(page.getByRole('button',{name:'Сохранить оценку'})).toHaveCount(0);
 });
@@ -357,4 +361,24 @@ test('ordinary OCR diagnostic measures the final personalized result, not only O
  await expect(page.locator('.ocr-debug__meta')).toContainText('123 мс');
  await expect(page.locator('.ocr-debug__meta')).toContainText(/App E2E\s*\d+\.\d{2} с/);
  expect(analysisRequests).toBeGreaterThan(0);
+});
+
+test('research photo selection accepts over 12 MiB and rejects over 32 MiB',async({page})=>{
+ const run={id:'large-photo',participant_id:participant,participant_number:127,enrollment_id:enrollment,
+  stage:'app_active',scenario:'comparison',revision:2,barcode_required:true,app_started_at:new Date().toISOString(),
+  exclusions:[{e_code:'E216'}],attempts:[],photos:[],manual_answers:{}};
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/api/auth/session')return route.fulfill({json:session});
+  if(path==='/api/research/runs/large-photo')return route.fulfill({json:run});
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/app/research/large-photo');
+ const input=page.locator('input[type=file]:not([capture])');
+ const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=80;c.height=40;return c.toDataURL('image/png').split(',')[1];});
+ const header=Buffer.from(png,'base64');
+ await input.setInputFiles({name:'large.png',mimeType:'image/png',buffer:Buffer.concat([header,Buffer.alloc(13*1024*1024-header.length)])});
+ await expect(page.getByRole('button',{name:'Распознать состав'})).toBeEnabled();
+ await input.setInputFiles({name:'oversize.png',mimeType:'image/png',buffer:Buffer.alloc(32*1024*1024+1)});
+ await expect(page.getByText('Выберите фото размером до 32 МБ.',{exact:false})).toBeVisible();
 });

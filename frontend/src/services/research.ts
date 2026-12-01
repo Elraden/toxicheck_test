@@ -53,8 +53,34 @@ export const answerNames = { present: 'Присутствует', absent: 'От�
 export const attemptNames: Record<string, string> = { processing: 'Обрабатывается', success: 'Готово', needs_retake: 'Нужен повторный снимок', error: 'Ошибка', interrupted: 'Прервано' };
 export function duration(ms: number | null | undefined) { return ms == null ? 'Нет замера' : `${(ms / 1000).toFixed(1)} с`; }
 
+export type FinalTimings = {
+  manual_duration_ms: number | null;
+  app_duration_ms: number | null;
+  ocr_e2e_ms: number | null;
+  barcode_e2e_ms: number | null;
+  barcode_required: boolean;
+};
+
+export function finalTimings(run: ResearchRun): FinalTimings {
+  const ocr = run.selected_attempt_id
+    ? run.attempts.find(a => a.id === run.selected_attempt_id)
+    : run.attempts.at(-1);
+  const barcode = run.selected_barcode_attempt_id
+    ? run.barcode_attempts?.find(a => a.id === run.selected_barcode_attempt_id)
+    : run.barcode_attempts?.at(-1);
+  return {
+    manual_duration_ms: run.manual_duration_ms ?? null,
+    app_duration_ms: run.app_duration_ms ?? null,
+    ocr_e2e_ms: run.stage === 'completed' && !run.app_skipped && ocr?.status === 'success'
+      && ocr.displayed_at && ocr.result?.analysis ? ocr.app_e2e_ms ?? null : null,
+    barcode_e2e_ms: run.stage === 'completed' && !run.barcode_skipped && barcode?.status === 'success'
+      && barcode.displayed_at && barcode.result?.analysis ? barcode.app_e2e_ms ?? null : null,
+    barcode_required: !!run.barcode_required,
+  };
+}
+
 export function fileData(file: File): Promise<string> {
-  if (file.size > 12 * 1024 * 1024) return Promise.reject(new Error('Выберите фото размером до 12 МБ.'));
+  if (file.size > 32 * 1024 * 1024) return Promise.reject(new Error('Выберите фото размером до 32 МБ.'));
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));

@@ -3,12 +3,13 @@ import {ref,watch} from 'vue';
 import {useRoute,useRouter} from 'vue-router';
 import {request} from '@/services/http';
 import {ensureGuestSession} from '@/services/userSession';
-import {researchWrite,type ResearchRun,stageNames} from '@/services/research';
+import {researchWrite,type ResearchRun,type FinalTimings,stageNames} from '@/services/research';
+import ResearchTimingSummary from '@/components/ResearchTimingSummary.vue';
 import type {IngredientPage} from '@/services/backendApi';
 import ResearchAdditivePicker from '@/components/ResearchAdditivePicker.vue';
 import '@/research.css';
 
-type Assignment={id:string;position:number;case_id?:string|null;title:string|null;run_id:string|null;stage:string|null};
+type Assignment={id:string;position:number;case_id?:string|null;title:string|null;run_id:string|null;stage:string|null;timings?:FinalTimings|null};
 type Enrollment={id:string;study_id:string;study_title:string;scenario:'comparison'|'ocr_quality';participant_number:number;tasks:Assignment[];rating:number|null;rating_available:boolean;exclusions:{e_code:string}[]};
 const route=useRoute(),router=useRouter();
 const data=ref<Enrollment|null>(null),error=ref(''),busy=ref(false),score=ref<number|null>(null),consent=ref(false);
@@ -95,8 +96,9 @@ async function rate(){
  if(score.value===null||!data.value||busy.value)return;
  busy.value=true;error.value='';
  try{await researchWrite('/enrollments/'+data.value.id+'/rating',{score:score.value,...(comment.value.trim()?{optional_comment:comment.value.trim()}:{})});data.value.rating=score.value;}
- catch(e){error.value=e instanceof Error?e.message:String(e);}
- finally{busy.value=false;}
+ catch(e){error.value=e instanceof Error?e.message:String(e);busy.value=false;return;}
+ busy.value=false;
+ await load();
 }
 watch(()=>route.params.enrollmentId,()=>void load(),{immediate:true});
 </script>
@@ -122,6 +124,7 @@ watch(()=>route.params.enrollmentId,()=>void load(),{immediate:true});
    <label v-if="data.tasks.some(t=>!t.run_id)" class="research-check"><input v-model="consent" type="checkbox">Согласен на сохранение фотографий этикеток, ответов и времени выполнения для исследования. Не фотографируйте личные документы и людей.</label>
    <article v-for="(task,index) in data.tasks" :key="task.id" class="research-card">
     <h2>{{task.position}}. {{task.title||'Выбор товара'}}</h2><p>{{task.stage?stageNames[task.stage]:'Ещё не начато'}}</p>
+    <ResearchTimingSummary v-if="data.rating!==null&&data.rating_available&&task.stage==='completed'&&task.timings" :timings="task.timings" />
     <div v-if="task.case_id===null&&!task.run_id" class="research-form">
      <label>Название товара<input v-model="products[task.id]" maxlength="200" placeholder="Например, хлеб ржаной"></label>
      <ResearchAdditivePicker :model-value="parsedCodes(task.id)" :items="additives" :disabled="busy||!catalogLoaded" @update:model-value="selectedCodes[task.id]=$event" />

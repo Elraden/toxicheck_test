@@ -12,6 +12,7 @@ from app.services.identity import Principal
 from app.schemas.research import Payload
 from app.services.research_access import ACCESS_SQL, digest, enrollment
 from app.services.research_service import ResearchService, encoded, normalize_codes
+from app.services.research_final import FINAL_OCR, FINAL_BARCODE
 
 router = APIRouter()
 
@@ -170,6 +171,22 @@ async def detail(id:UUID,user:Principal=Depends(guest_user),db:AsyncSession=Depe
             WHERE a.enrollment_id=:id ORDER BY position"""),dict(id=id))).mappings()]
         e["rating"]=await db.scalar(text("SELECT score FROM research.satisfaction WHERE participant_id=:id"),dict(id=e["participant_id"]))
         e["rating_available"]=bool(e["tasks"]) and all(t["stage"] in ("completed","aborted") for t in e["tasks"]) and any(t["stage"]=="completed" for t in e["tasks"])
+        if e["rating"] is not None and e["rating_available"]:
+            rows = (await db.execute(text(f"""SELECT a.id AS assignment_id,
+                r.manual_duration_ms, r.app_duration_ms, r.barcode_required,
+                CASE WHEN NOT r.app_skipped AND r.app_finished_at IS NOT NULL AND o.status='success'
+                    AND o.displayed_at IS NOT NULL AND o.result->'analysis' IS NOT NULL
+                    AND o.result->'analysis' <> 'null'::jsonb THEN o.app_e2e_ms END AS ocr_e2e_ms,
+                CASE WHEN NOT r.barcode_skipped AND r.barcode_finished_at IS NOT NULL AND b.status='success'
+                    AND b.displayed_at IS NOT NULL AND b.result->'analysis' IS NOT NULL
+                    AND b.result->'analysis' <> 'null'::jsonb THEN b.app_e2e_ms END AS barcode_e2e_ms
+                FROM research.assignments a JOIN research.runs r ON r.id=a.run_id
+                LEFT JOIN research.attempts o ON o.id=({FINAL_OCR})
+                LEFT JOIN research.barcode_attempts b ON b.id=({FINAL_BARCODE})
+                WHERE a.enrollment_id=:id AND r.stage='completed'"""),dict(id=id))).mappings()
+            timings={row["assignment_id"]:{k:v for k,v in row.items() if k!="assignment_id"} for row in rows}
+            for task in e["tasks"]:
+                task["timings"]=timings.get(task["id"])
         return e
 
 @router.post("/research/enrollments/{id}/rating")
