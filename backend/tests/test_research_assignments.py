@@ -172,6 +172,45 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(r.json()["barcode_attempts"]),4)
         self.assertIsNone(r.json()["manual_duration_ms"]) # Barcode must not fabricate earlier measurements.
 
+    async def test_barcode_timing_excludes_detection_and_keeps_failures_and_legacy_separate(self):
+        run=(await self.start()).json();rid=run["id"];path="/api/research/runs/"+rid+"/barcode/attempts"
+        await self.conn.execute("UPDATE research.runs SET stage='barcode_active',barcode_started_at=now() WHERE id=$1",UUID(rid))
+        async def attempt():
+            bid=uuid4()
+            self.assertEqual((await self.client.post(path,json={"id":str(bid)})).status_code,200)
+            return bid,path+"/"+str(bid)
+        bid,url=await attempt()
+        self.assertEqual((await self.client.post(url+"/timing",json={"app_e2e_ms":3000})).status_code,409)
+        # Controlled server values: 15 s detection and 3 s analysis.
+        await self.conn.execute("""UPDATE research.barcode_attempts SET status='success',barcode='12345678',
+            detected_at=now(),detection_ms=15000,client_detection_ms=15000,lookup_ms=3000,total_ms=18000,
+            finished_at=now(),result='{"analysis":{"verdict":{"title":"Result"}}}'::jsonb WHERE id=$1""",bid)
+        self.assertEqual((await self.client.post(url+"/timing",json={"app_e2e_ms":100})).status_code,422)
+        self.assertEqual((await self.client.post(url+"/timing",json={"failure_response_ms":18000})).status_code,422)
+        for ms,status in ((3000,200),(3000,200),(3001,409)):
+            response=await self.client.post(url+"/timing",json={"app_e2e_ms":ms})
+            self.assertEqual(response.status_code,status,response.text)
+        row=await self.conn.fetchrow("SELECT * FROM research.barcode_attempts WHERE id=$1",bid)
+        self.assertEqual(row["app_e2e_ms"],3000);self.assertEqual(row["client_detection_ms"],15000)
+        self.assertIsNone(row["client_e2e_ms"]);self.assertIsNone(row["failure_response_ms"])
+        self.assertEqual((await self.client.post(url+"/displayed",json={"app_e2e_ms":18000})).status_code,409)
+        bid,url=await attempt()
+        with patch("app.api.routes.research_barcode.ScanService.scan_barcode",AsyncMock(return_value=BarcodeScanResponse(barcode="12345678",productFound=False))):
+            response=await self.client.post(url+"/lookup",json={"barcode":"12345678","client_detection_ms":15000})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()["client_detection_ms"],15000)
+        self.assertEqual((await self.client.post(url+"/timing",json={"app_e2e_ms":3000})).status_code,422)
+        self.assertEqual((await self.client.post(url+"/timing",json={"failure_response_ms":18000})).status_code,200)
+        row=await self.conn.fetchrow("SELECT * FROM research.barcode_attempts WHERE id=$1",bid)
+        self.assertIsNone(row["app_e2e_ms"]);self.assertEqual(row["failure_response_ms"],18000)
+        bid,url=await attempt()
+        await self.client.post(url+"/finish",json={"outcome":"no_code"})
+        self.assertEqual((await self.client.post(url+"/displayed",json={"app_e2e_ms":18000})).status_code,200)
+        self.assertEqual((await self.client.post(url+"/timing",json={"failure_response_ms":18000})).status_code,409)
+        row=await self.conn.fetchrow("SELECT * FROM research.barcode_attempts WHERE id=$1",bid)
+        self.assertEqual(row["client_e2e_ms"],18000);self.assertIsNone(row["app_e2e_ms"])
+        self.assertIsNone(row["failure_response_ms"])
+
     async def test_migration_repeat_keeps_data_and_rejects_unassigned_creation(self):
         run=(await self.start()).json()
         for name in SCHEMAS:

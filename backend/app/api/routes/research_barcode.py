@@ -23,6 +23,11 @@ class Start(Payload):
 
 class Lookup(Payload):
     barcode:str=Field(pattern=r"^\d{8,14}$")
+    client_detection_ms:int|None=Field(default=None,ge=0,le=3600000)
+
+class BarcodeTiming(Payload):
+    app_e2e_ms:int|None=Field(default=None,ge=0,le=3600000)
+    failure_response_ms:int|None=Field(default=None,ge=0,le=3600000)
 
 class Finish(Payload):
     outcome:Literal["no_code","camera_denied","camera_error","interrupted","timeout"]
@@ -60,8 +65,9 @@ async def lookup(run_id:UUID,id:UUID,payload:Lookup,user:Principal=Depends(guest
             return row
         if run["stage"]!="barcode_active":raise HTTPException(409,"Этап закрыт.")
         await db.execute(text("""UPDATE research.barcode_attempts SET status='lookup',barcode=:b,detected_at=now(),
-            detection_ms=GREATEST(0,round(extract(epoch FROM (now()-started_at))*1000)) WHERE id=:id"""),
-            dict(id=id,b=payload.barcode))
+            detection_ms=GREATEST(0,round(extract(epoch FROM (now()-started_at))*1000)),
+            client_detection_ms=:client_detection_ms WHERE id=:id"""),
+            dict(id=id,b=payload.barcode,client_detection_ms=payload.client_detection_ms))
     start_time=time.perf_counter()
     status,error,result="service_error",None,None
     try:
@@ -106,6 +112,8 @@ async def displayed(run_id:UUID,id:UUID,payload:DisplayInput,user:Principal=Depe
     async with db.begin():
         _,row=await owned_attempt(db,run_id,id,user.user.id)
         if row["status"] in ("scanning","lookup"):raise HTTPException(409,"Результат ещё не готов.")
+        if row["app_e2e_ms"] is not None or row["failure_response_ms"] is not None:
+            raise HTTPException(409,"Замер по новому протоколу уже сохранён.")
         if row["client_e2e_ms"] is not None:
             if row["client_e2e_ms"]!=payload.app_e2e_ms:raise HTTPException(409,"Замер уже сохранён.")
             return {"saved":True}
@@ -113,4 +121,33 @@ async def displayed(run_id:UUID,id:UUID,payload:DisplayInput,user:Principal=Depe
             raise HTTPException(422,"Замер меньше серверного времени.")
         await db.execute(text("UPDATE research.barcode_attempts SET displayed_at=now(),client_e2e_ms=:ms WHERE id=:id"),
                          dict(id=id,ms=payload.app_e2e_ms))
+        return {"saved":True}
+
+@router.post("/attempts/{id}/timing")
+async def timing(run_id:UUID,id:UUID,payload:BarcodeTiming,user:Principal=Depends(guest_write),db:AsyncSession=Depends(get_annotation_session)):
+    """New protocol: decode-to-render for successful analysis; attempt-to-error for failures."""
+    async with db.begin():
+        _,row=await owned_attempt(db,run_id,id,user.user.id)
+        if row["status"] in ("scanning","lookup"):
+            raise HTTPException(409,"Результат ещё не готов.")
+        if row["displayed_at"] is not None:
+            if row["client_e2e_ms"] is None and (row["app_e2e_ms"] is not None or row["failure_response_ms"] is not None) and row["app_e2e_ms"]==payload.app_e2e_ms and row["failure_response_ms"]==payload.failure_response_ms:
+                return {"saved":True}
+            raise HTTPException(409,"Замер уже сохранён.")
+        if (payload.app_e2e_ms is None)==(payload.failure_response_ms is None):
+            raise HTTPException(422,"Укажите один вид замера.")
+        success=row["status"]=="success" and bool((row["result"] or {}).get("analysis"))
+        if success:
+            if payload.app_e2e_ms is None or row["detected_at"] is None or row["client_detection_ms"] is None:
+                raise HTTPException(422,"Для успешного анализа требуется замер после декодирования.")
+            measured,server=payload.app_e2e_ms,row["lookup_ms"]
+        else:
+            if payload.failure_response_ms is None:
+                raise HTTPException(422,"Неуспешная попытка не является App E2E.")
+            measured,server=payload.failure_response_ms,row["total_ms"]
+        # The server lookup excludes scanning; only compare equivalent intervals.
+        if server is not None and measured+1000<server:
+            raise HTTPException(422,"Замер меньше серверного времени.")
+        await db.execute(text("UPDATE research.barcode_attempts SET displayed_at=now(),app_e2e_ms=:e2e,failure_response_ms=:failure WHERE id=:id"),
+                         dict(id=id,e2e=payload.app_e2e_ms,failure=payload.failure_response_ms))
         return {"saved":True}

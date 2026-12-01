@@ -87,7 +87,7 @@ test('Barcode interruption is saved independently and allows the labeling stage'
  const run={id:'barcode-run',participant_id:participant,participant_number:127,enrollment_id:enrollment,
   stage:'barcode_active',scenario:'comparison',revision:2,barcode_required:true,barcode_started_at:new Date().toISOString(),
   exclusions:[{e_code:'E216'}],attempts:[],photos:[],barcode_attempts:[],manual_answers:{E216:'absent'},app_answers:{E216:'present'}};
- const actions=[];
+ const actions=[],timings=[];
  await page.route('**/api/**',async route=>{
   const request=route.request(),path=new URL(request.url()).pathname;
   if(path==='/api/auth/session')return route.fulfill({json:session});
@@ -99,7 +99,9 @@ test('Barcode interruption is saved independently and allows the labeling stage'
    const item=run.barcode_attempts[0];item.status=request.postDataJSON().outcome;item.total_ms=50;
    return route.fulfill({json:item});
   }
-  if(path.endsWith('/displayed'))return route.fulfill({json:{saved:true}});
+  if(path.endsWith('/timing')){
+   timings.push(request.postDataJSON());return route.fulfill({json:{saved:true}});
+  }
   if(path.endsWith('/stage')){
    actions.push(request.postDataJSON());run.stage='labeling';run.revision++;
    return route.fulfill({json:run});
@@ -118,6 +120,9 @@ test('Barcode interruption is saved independently and allows the labeling stage'
  await finish.click();
  await expect(page.getByRole('heading',{name:'Перенесите состав с этикетки'})).toBeVisible();
  expect(actions.at(-1).action).toBe('finish_barcode');
+ expect(timings).toHaveLength(1);
+ expect(timings[0].app_e2e_ms).toBeNull();
+ expect(timings[0].failure_response_ms).toBeGreaterThanOrEqual(0);
  expect(run.manual_answers).toEqual({E216:'absent'});
 });
 

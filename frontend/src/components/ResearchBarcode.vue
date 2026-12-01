@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import {computed,nextTick,onBeforeUnmount,ref} from 'vue';
+import {computed,nextTick,onBeforeUnmount,ref,watch} from 'vue';
 import {useCameraScanner} from '@/composables/useCameraScanner';
 import {researchWrite,duration,type BarcodeAttempt} from '@/services/research';
+import {barcodeDisplayTiming,type BarcodeDisplayTiming} from '@/research/barcodeTiming';
 const props=defineProps<{runId:string;attempts:BarcodeAttempt[]}>();
-const emit=defineEmits<{updated:[]}>();
+const emit=defineEmits<{updated:[];busyChange:[value:boolean]}>();
 const {videoElement,startBarcodeScanning,stopCamera}=useCameraScanner();
 const current=ref<BarcodeAttempt|null>(null),error=ref(''),working=ref(false),scanning=ref(false),now=ref(performance.now());
-let started=0,generation=0,timeout:ReturnType<typeof setTimeout>|undefined;
+let started=0,decoded:number|null=null,localAttemptId:string|null=null,generation=0,timeout:ReturnType<typeof setTimeout>|undefined;
+const pendingTiming=ref<{id:string;payload:BarcodeDisplayTiming}|null>(null);
+watch(()=>working.value||pendingTiming.value!==null,value=>emit('busyChange',value),{flush:'sync'});
 const ticker=setInterval(()=>now.value=performance.now(),500);
 const names:Record<string,string>={scanning:'Поиск кода',lookup:'Загрузка товара',success:'Состав получен',
  product_not_found:'Товар не найден',composition_missing:'Товар найден без состава',no_code:'Код не найден',
@@ -15,11 +18,30 @@ const names:Record<string,string>={scanning:'Поиск кода',lookup:'Заг
 const visibleAttempts=computed(()=>current.value&&!props.attempts.some(a=>a.id===current.value!.id)?[...props.attempts,current.value]:props.attempts.map(a=>a.id===current.value?.id?current.value:a));
 const blocked=computed(()=>props.attempts.some(a=>['scanning','lookup'].includes(a.status)));
 function stop(){clearTimeout(timeout);stopCamera();scanning.value=false;}
+async function saveTiming(){
+ const timing=pendingTiming.value;
+ if(!timing)return;
+ await researchWrite('/runs/'+props.runId+'/barcode/attempts/'+timing.id+'/timing',timing.payload);
+ if(current.value?.id===timing.id)current.value={...current.value,...timing.payload};
+ pendingTiming.value=null;
+}
+async function retryTiming(){
+ if(working.value||!pendingTiming.value)return;
+ working.value=true;error.value='';
+ try{await saveTiming();emit('updated');}
+ catch(e){error.value=e instanceof Error?e.message:String(e);}
+ finally{working.value=false;}
+}
 async function displayed(value:BarcodeAttempt){
  current.value=value;await nextTick();
- if(!started||['scanning','lookup'].includes(value.status))return;
+ if(localAttemptId!==value.id||value.displayed_at||['scanning','lookup'].includes(value.status))return;
+ const version=generation;
  await new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())));
- await researchWrite('/runs/'+props.runId+'/barcode/attempts/'+value.id+'/displayed',{app_e2e_ms:Math.round(performance.now()-started)});
+ if(version!==generation||localAttemptId!==value.id)return;
+ const payload=barcodeDisplayTiming(started,decoded,performance.now(),value.status,!!value.result?.analysis);
+ if(!payload)return;
+ pendingTiming.value={id:value.id,payload};
+ await saveTiming();
 }
 async function finish(outcome:string,id=current.value?.id){
  if(!id)return;
@@ -32,21 +54,24 @@ async function finish(outcome:string,id=current.value?.id){
  finally{working.value=false;}
 }
 async function start(){
- if(working.value||blocked.value)return;
+ if(working.value||blocked.value||pendingTiming.value)return;
  const version=++generation;
- working.value=true;error.value='';started=performance.now();current.value=null;
+ working.value=true;error.value='';started=performance.now();decoded=null;localAttemptId=null;current.value=null;
  try{
   current.value=await researchWrite<BarcodeAttempt>('/runs/'+props.runId+'/barcode/attempts',{id:crypto.randomUUID()});
   if(version!==generation)return;
+  localAttemptId=current.value.id;
   scanning.value=true;await nextTick();
   if(version!==generation)return;
   // The protocol's scan timeout includes camera permission time.
   timeout=setTimeout(()=>{if(version===generation)void finish('no_code');},30000);
   await startBarcodeScanning(async code=>{
    if(version!==generation)return;
+   decoded=performance.now(); // monotonic clock starts at handoff of the decoded code
+   const detectionMs=Math.round(decoded-started);
    generation++;stop();
    try{
-    const result=await researchWrite<BarcodeAttempt>('/runs/'+props.runId+'/barcode/attempts/'+current.value!.id+'/lookup',{barcode:code});
+    const result=await researchWrite<BarcodeAttempt>('/runs/'+props.runId+'/barcode/attempts/'+current.value!.id+'/lookup',{barcode:code,client_detection_ms:detectionMs});
     await displayed(result);emit('updated');
    }catch(e){error.value=e instanceof Error?e.message:String(e);emit('updated');}
    finally{working.value=false;}
@@ -63,20 +88,24 @@ onBeforeUnmount(()=>{generation++;stop();clearInterval(ticker);});
 <template>
  <section class="research-card">
   <h2>Проверка штрихкода</h2>
-  <p>Ответы ручной проверки и OCR уже зафиксированы. При необходимости поверните телефон горизонтально и поместите штрихкод в рамку.</p>
+  <p>Результаты ручной проверки и OCR уже зафиксированы. При необходимости поверните телефон горизонтально и поместите штрихкод в рамку.</p>
   <p>На поиск кода отводится 30 секунд на попытку. Все повторы и ошибки сохраняются отдельно.</p>
   <div v-show="scanning" class="barcode-camera">
    <video ref="videoElement" autoplay muted playsinline></video>
    <div class="barcode-guide" aria-hidden="true"></div>
   </div>
   <p v-if="working">Время попытки: {{duration(now-started)}}</p>
-  <button :disabled="working||blocked" class="research-primary" @click="start">Начать сканирование штрихкода</button>
+  <button :disabled="working||blocked||!!pendingTiming" class="research-primary" @click="start">Начать сканирование штрихкода</button>
   <button v-if="scanning" @click="finish('interrupted')">Остановить попытку</button>
   <p v-if="error" class="research-error" role="alert">{{error}}</p>
+  <button v-if="pendingTiming" :disabled="working" @click="retryTiming">Повторить сохранение замера</button>
   <article v-for="item in visibleAttempts" :key="item.id" class="research-card">
    <strong>{{names[item.status]||item.status}}</strong><p v-if="item.barcode">Код: {{item.barcode}}</p>
    <p v-if="item.error">{{item.error}}</p>
-   <p>Поиск: {{duration(item.detection_ms)}} · Запрос: {{duration(item.lookup_ms)}} · Всего: {{duration(item.total_ms)}}</p>
+   <p>Считывание: {{duration(item.client_detection_ms)}} · Запрос на сервере: {{duration(item.lookup_ms)}} · App E2E: {{duration(item.app_e2e_ms)}}</p>
+   <p v-if="item.failure_response_ms!=null">Время до сообщения о неуспешной проверке: {{duration(item.failure_response_ms)}}</p>
+   <p v-if="item.client_e2e_ms!=null">Исторический замер (включает поиск кода): {{duration(item.client_e2e_ms)}}</p>
+   <p v-if="item.status==='success'&&!item.result?.analysis">Персонализированный результат не получен.</p>
    <button v-if="['scanning','lookup'].includes(item.status)" :disabled="working" @click="finish('interrupted',item.id)">Отметить прерывание после потери связи</button>
    <template v-if="item.result"><p>{{item.result.productName||item.result.message}}</p><p>{{item.result.ingredientsText}}</p>
     <p v-if="item.result.analysis">{{item.result.analysis.verdict.title}}. {{item.result.analysis.verdict.description}}</p></template>

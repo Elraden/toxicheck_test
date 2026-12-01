@@ -14,6 +14,7 @@ const route = useRoute();
 const runId = computed(() => String(route.params.runId));
 const run = ref<ResearchRun | null>(null), answers = ref<Answers>({}), external = ref('');
 const busy = ref(false), saving = ref(false), error = ref(''), notice = ref('');
+const barcodeBusy = ref(false);
 const label = ref(''), skip = ref(false), selectedAttempt = ref('');
 const photo = ref(''), selectedFile = ref(''), fileInput = ref<HTMLInputElement | null>(null);
 const photoId = ref<string | null>(null), attemptId = ref<string | null>(null), pendingTiming = ref<{ id: string; ms: number } | null>(null);
@@ -174,7 +175,7 @@ onBeforeUnmount(() => { clearInterval(ticker); clearTimeout(draftTimer); });
       <p v-if="run.participant_number">Участник P-{{String(run.participant_number).padStart(6,'0')}}</p>
       <RouterLink v-if="run.enrollment_id" :to="{name:'research-tasks',params:{enrollmentId:run.enrollment_id}}">Мои задания и прогресс</RouterLink>
       <section v-if="run.stage==='barcode_ready'" class="research-card"><p>Теперь отдельно проверьте штрихкод того же товара. Результаты предыдущих этапов сохранены.</p><button :disabled="busy" @click="stage('start_barcode')">Перейти к проверке штрихкода</button></section>
-      <template v-if="run.stage==='barcode_active'"><p v-if="run.barcode_started_at" class="research-timer">Время этапа: {{duration(Math.max(0,now-Date.parse(run.barcode_started_at)))}}</p><ResearchBarcode :run-id="run.id" :attempts="run.barcode_attempts||[]" @updated="load" /><button class="research-primary" :disabled="busy||!run.barcode_attempts?.length||run.barcode_attempts.some(a=>['scanning','lookup'].includes(a.status))" @click="stage('finish_barcode')">Завершить Barcode и перейти к разметке</button></template>
+      <template v-if="run.stage==='barcode_active'"><p v-if="run.barcode_started_at" class="research-timer">Время этапа: {{duration(Math.max(0,now-Date.parse(run.barcode_started_at)))}}</p><ResearchBarcode :run-id="run.id" :attempts="run.barcode_attempts||[]" @updated="load" @busy-change="barcodeBusy=$event" /><button class="research-primary" :disabled="busy||barcodeBusy||!run.barcode_attempts?.length||run.barcode_attempts.some(a=>['scanning','lookup'].includes(a.status))" @click="stage('finish_barcode')">Завершить Barcode и перейти к разметке</button></template>
       <p v-if="active" class="research-timer">Время задания: {{ clock }}</p>
       <p class="muted" v-if="active">Таймер продолжает идти при поиске в интернете и переходе в другую вкладку. Точное время фиксируется при завершении на сервере.</p>
       <div v-if="run.stage === 'manual_ready' || run.stage === 'app_ready'" class="research-card">

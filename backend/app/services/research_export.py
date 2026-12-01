@@ -83,6 +83,7 @@ def write_export(target: Path, details: list, photos: list, include_photos: bool
         archive.writestr('photos_manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2))
         archive.writestr('README.txt', 'UTF-8 CSV; data.json хранит полные значения без ограничений Excel.\n'
             'NULL времени означает отсутствие замера, а не нулевое время.\n'
+            'Barcode: client_e2e_ms — исторический замер от начала попытки; app_e2e_ms — новый замер от декодирования до отображения успешного персонализированного анализа; client_detection_ms — от начала попытки до декодирования; failure_response_ms — от начала попытки до отображения неуспешного результата. Не объединять эти метрики.\n'
             'Recall/Precision рассчитываются вне приложения по подтверждённым эталонам.\n'
             'Порядок comparison: manual → app; времена зависят от повторного знакомства с этикеткой.\n'
             'Значения CSV/XLSX, похожие на формулы, экранированы апострофом.\n')
