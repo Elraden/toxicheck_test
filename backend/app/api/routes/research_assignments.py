@@ -30,6 +30,7 @@ class ExchangeInput(Payload):
 
 class RatingInput(Payload):
     score: int = Field(ge=0,le=10,strict=True)
+    optional_comment: str | None = Field(default=None,max_length=4000)
 
 @router.get("/admin/research/participants")
 async def participants(q: str = Query("",max_length=50), offset: int = Query(0,ge=0),
@@ -180,13 +181,14 @@ async def rate(id:UUID,payload:RatingInput,user:Principal=Depends(guest_write),d
             WHERE a.enrollment_id=:id"""),dict(id=id))).all())
         if not stages or any(s not in ("completed","aborted") for s in stages) or "completed" not in stages:
             raise HTTPException(409,"Оценка доступна после всех заданий, если хотя бы одно завершено.")
-        old=await db.scalar(text("SELECT score FROM research.satisfaction WHERE participant_id=:id"),dict(id=e["participant_id"]))
+        comment=(payload.optional_comment or "").strip() or None
+        old=(await db.execute(text("SELECT score,optional_comment FROM research.satisfaction WHERE participant_id=:id"),dict(id=e["participant_id"]))).mappings().first()
         if old is not None:
-            if old!=payload.score:
+            if old["score"]!=payload.score or (payload.optional_comment is not None and old["optional_comment"]!=comment):
                 raise HTTPException(409,"Оценка участника уже сохранена.")
             return {"saved":True}
-        await db.execute(text("INSERT INTO research.satisfaction(participant_id,enrollment_id,score) VALUES(:p,:e,:s)"),
-                         dict(p=e["participant_id"],e=id,s=payload.score))
+        await db.execute(text("INSERT INTO research.satisfaction(participant_id,enrollment_id,score,optional_comment) VALUES(:p,:e,:s,:c)"),
+                         dict(p=e["participant_id"],e=id,s=payload.score,c=comment))
         return {"saved":True}
 
 @router.get("/admin/research/enrollments/{id}")

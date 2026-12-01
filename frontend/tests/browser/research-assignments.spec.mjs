@@ -49,6 +49,8 @@ test('rating is offered once after all tasks and zero can be submitted',async({p
  await page.goto('/app/research/tasks/'+enrollment);
  await expect(page.getByRole('button',{name:'Сохранить оценку'})).toBeDisabled();
  await page.getByRole('radio',{name:'0',exact:true}).check();
+ await expect(page.getByLabel('Что повлияло на вашу оценку?')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Сохранить оценку'})).toBeEnabled();
  await page.getByRole('button',{name:'Сохранить оценку'}).click();
  await expect(page.getByText('Ваша оценка удовлетворённости: 0 из 10.',{exact:false})).toBeVisible();
  expect(state.ratings).toEqual([{score:0}]);
@@ -220,4 +222,13 @@ test('Manual search question follows the stopped timer and precedes OCR',async({
  expect(actions.at(-1)).toMatchObject({action:'save_external_search',external_search_used:false});
  await page.getByRole('button',{name:'Начать проверку ToxiCheck'}).click();
  await expect(page.getByRole('heading',{name:'Фото полного состава'})).toBeVisible();
+});
+
+test('optional CSI comment is sent with rating when entered',async({page})=>{
+ const state=await mock(page,true);
+ await page.goto('/app/research/tasks/'+enrollment);
+ await page.getByRole('radio',{name:'8',exact:true}).check();
+ await page.getByLabel('Что повлияло на вашу оценку?').fill('Удобно');
+ await page.getByRole('button',{name:'Сохранить оценку'}).click();
+ await expect.poll(()=>state.ratings[0]).toEqual({score:8,optional_comment:'Удобно'});
 });

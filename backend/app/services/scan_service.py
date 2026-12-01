@@ -11,7 +11,7 @@ class ScanService:
         self.analysis_service = AnalysisService(session)
         self.open_food_facts = OpenFoodFactsClient()
 
-    async def scan_barcode(self, barcode: str, preferences) -> BarcodeScanResponse:
+    async def scan_barcode(self, barcode: str, preferences, *, on_product=None) -> BarcodeScanResponse:
         data = await self.open_food_facts.get_product(barcode)
         product = data.get("product")
 
@@ -39,6 +39,11 @@ class ScanService:
                 message="Состав не определен.",
             )
 
+        # Optional research observer retains OFF data even if analysis fails.
+        if on_product is not None:
+            on_product(BarcodeScanResponse(barcode=barcode, productFound=True,
+                productName=str(product_name), brand=str(brand) if brand else None,
+                ingredientsText=ingredients_text))
         analysis = await self.analysis_service.analyze(
             ingredients_text=ingredients_text,
             preferences=preferences,

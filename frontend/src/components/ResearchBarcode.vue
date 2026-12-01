@@ -110,7 +110,8 @@ onBeforeUnmount(()=>{generation++;stop();clearInterval(ticker);});
    <p v-if="item.status==='success'&&!item.result?.analysis">Персонализированный результат не получен.</p>
    <button v-if="['scanning','lookup'].includes(item.status)" :disabled="working" @click="finish('interrupted',item.id)">Отметить прерывание после потери связи</button>
    <template v-if="item.result"><p>{{item.result.productName||item.result.message}}</p><p>{{item.result.ingredientsText}}</p>
-    <p v-if="item.result.analysis">{{item.result.analysis.verdict.title}}. {{item.result.analysis.verdict.description}}</p></template>
+    <p v-if="item.result.analysis">{{item.result.analysis.verdict.title}}. {{item.result.analysis.verdict.description}}</p>
+    <p v-if="item.result.matched_restrictions?.length" class="research-error">Найдены ингредиенты из ваших исключений: {{item.result.matched_restrictions.join(', ')}}</p></template>
   </article>
  </section>
 </template>

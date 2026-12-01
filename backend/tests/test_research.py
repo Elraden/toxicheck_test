@@ -18,7 +18,7 @@ from app.main import create_app
 from app.schemas.research import StageInput
 from app.services.research_service import transition, normalize_codes
 from app.services.research_storage import decode_photo, store_photo, photo_path
-from app.services.research_export import cell, write_export
+from app.services.research_export import cell, write_export, protocol_rows
 
 
 class ResearchRulesTests(unittest.TestCase):
@@ -91,7 +91,11 @@ class ResearchRulesTests(unittest.TestCase):
         self.assertNotIn('manual_duration_ms', result)
 
     def test_abort_never_reopens_completed_session(self):
-        self.assertEqual(transition(self.run, StageInput(revision=2, action='abort'), self.now)['stage'], 'aborted')
+        changes=transition(self.run, StageInput(revision=2, action='abort'), self.now)
+        self.assertEqual(changes['stage'], 'aborted')
+        self.assertEqual(changes['aborted_stage'], 'manual_active')
+        self.assertEqual(changes['manual_duration_ms'],42000)
+        self.assertNotIn('app_duration_ms',changes)
         with self.assertRaises(HTTPException):
             transition({**self.run, 'stage': 'completed'}, StageInput(revision=2, action='abort'), self.now)
 
@@ -112,6 +116,21 @@ class ResearchRulesTests(unittest.TestCase):
                 store_photo(id, b'other')
             with self.assertRaises(ValueError):
                 photo_path('../../secret')
+
+    def test_protocol_export_separates_success_failure_and_unknown_truth(self):
+        run={'id':'r','exclusions':[{'e_code':'E202'},{'e_code':'E211'}],
+             'app_started_at':self.now,'app_finished_at':self.now,'app_duration_ms':100,
+             'selected_attempt_id':'a','validation':{'status':'confirmed','ground_truth_e_codes':['E202']},
+             'attempts':[{'id':'a','status':'success','displayed_at':self.now,'app_e2e_ms':50,
+                          'result':{'analysis':{'matched':[{'code':'E202'}]}}},
+                         {'id':'b','status':'error','app_e2e_ms':80}]}
+        checks,pairs,case=protocol_rows(run)
+        self.assertEqual([x['app_e2e_ms'] for x in checks if x['record_type']=='attempt'],[50,None])
+        self.assertEqual([x['classification'] for x in pairs],['TP','TN','FN',None])
+        self.assertFalse(pairs[2]['include_primary'])
+        self.assertTrue(pairs[2]['include_supplementary'])
+        _,pairs,_=protocol_rows({**run,'validation':{'status':'unverifiable'}})
+        self.assertTrue(all(x['classification'] is None for x in pairs))
 
     def test_export_formula_safety_and_empty_workbook(self):
         self.assertEqual(cell(' =HYPERLINK("bad")'), "' =HYPERLINK(\"bad\")")

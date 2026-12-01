@@ -133,12 +133,25 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         for score,status in ((0,200),(0,200),(10,409),(-1,422),(11,422),(2.5,422)):
             r=await self.client.post(path,json={"score":score});self.assertEqual(r.status_code,status,r.text)
         self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.satisfaction"),1)
+        self.assertIsNone(await self.conn.fetchval("SELECT optional_comment FROM research.satisfaction"))
+        self.assertEqual((await self.client.post(path,json={"score":0,"optional_comment":"changed"})).status_code,409)
         # The same participant in another study retains the same number and one rating.
         study=uuid4()
         await self.conn.execute("INSERT INTO research.studies(id,title,instruction,scenario,is_open) VALUES($1,'Other','Read','ocr_quality',true)",study)
         r=await self.client.post("/api/admin/research/enrollments",json={**self.payload,"id":str(uuid4()),"study_id":str(study),"participant_id":self.pid})
         self.assertEqual(r.status_code,200,r.text)
         self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.participants"),1)
+
+    async def test_optional_rating_comment_saved_once(self):
+        for index in (0,1):
+            r=await self.start(index)
+            await self.conn.execute("UPDATE research.runs SET stage='completed' WHERE id=$1",UUID(r.json()["id"]))
+        path="/api/research/enrollments/"+self.eid+"/rating"
+        for _ in range(2):
+            r=await self.client.post(path,json={"score":8,"optional_comment":" Удобно "})
+            self.assertEqual(r.status_code,200,r.text)
+        self.assertEqual(await self.conn.fetchval("SELECT optional_comment FROM research.satisfaction"),"Удобно")
+        self.assertEqual((await self.client.post(path,json={"score":8,"optional_comment":"changed"})).status_code,409)
 
     async def test_barcode_stages_outcomes_retries_and_explicit_interruption(self):
         run=(await self.start()).json();runid=run["id"]
@@ -153,7 +166,7 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         for response,outcome in (
             (BarcodeScanResponse(barcode="12345678",productFound=False),"product_not_found"),
             (BarcodeScanResponse(barcode="12345678",productFound=True),"composition_missing"),
-            (BarcodeScanResponse(barcode="12345678",productFound=True,ingredientsText="вода"),"success"),
+            (BarcodeScanResponse(barcode="12345678",productFound=True,ingredientsText="вода"),"service_error"),
         ):
             id=str(uuid4());r=await self.client.post(path+"/barcode/attempts",json={"id":id})
             self.assertEqual(r.status_code,200,r.text)
@@ -164,6 +177,9 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(r.status_code,200,r.text);self.assertEqual(r.json()["status"],outcome)
                 self.assertEqual(lookup.await_count,1)
             self.assertIsNotNone(r.json()["lookup_ms"])
+            self.assertIs(r.json()["product_found"],response.product_found)
+            self.assertIs(r.json()["analysis_success"],False)
+            self.assertIs(r.json()["ingredients_available"],bool(response.ingredients_text) if response.product_found else None)
         id=str(uuid4());await self.client.post(path+"/barcode/attempts",json={"id":id})
         await self.client.post(path+"/barcode/attempts/"+id+"/finish",json={"outcome":"interrupted"})
         r=await self.client.post(path+"/stage",json={"revision":1,"action":"finish_barcode"})

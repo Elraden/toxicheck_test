@@ -43,7 +43,12 @@ def transition(run: dict, payload: StageInput, now: datetime) -> dict:
     if action == 'abort':
         if stage in ('completed', 'aborted'):
             raise HTTPException(409, 'Проверка уже завершена.')
-        return {'stage': 'aborted', 'error_reason': payload.reason or 'Прервано участником'}
+        changes={'stage': 'aborted', 'error_reason': payload.reason or 'Прервано участником', 'aborted_stage':stage}
+        method={'manual_active':'manual','app_active':'app','barcode_active':'barcode'}.get(stage)
+        if method and run.get(f'{method}_started_at') is not None:
+            changes[f'{method}_finished_at']=now
+            changes[f'{method}_duration_ms']=max(0,round((now-run[f'{method}_started_at']).total_seconds()*1000))
+        return changes
     if action == 'start_barcode' and stage == 'barcode_ready' and run.get('barcode_required'):
         return {'stage': 'barcode_active', 'barcode_started_at': now}
     if action == 'finish_barcode' and stage == 'barcode_active':
@@ -148,7 +153,7 @@ class ResearchService:
             for item in row['barcode_attempts']:
                 item.pop('result',None)
         if admin:
-            rating=(await self.db.execute(text('SELECT * FROM research.satisfaction WHERE participant_id=:id'),dict(id=row['participant_id']))).mappings().first()
+            rating=(await self.db.execute(text('SELECT s.*,e.study_id FROM research.satisfaction s JOIN research.enrollments e ON e.id=s.enrollment_id WHERE s.participant_id=:id AND e.study_id=:study'),dict(id=row['participant_id'],study=row['study_id']))).mappings().first()
             row['satisfaction']=dict(rating) if rating else None
         if admin:
             validation = (await self.db.execute(text('SELECT * FROM research.validations WHERE run_id=:id'), dict(id=run_id))).mappings().first()
@@ -164,38 +169,14 @@ class ResearchService:
             run_id = await assignment_run(self.db,user_id,payload)
             await self.audit(user_id,'assignment_opened',run_id)
             return await self.detail(run_id,user_id)
-        # Serialize concurrent creation/import against the same profile.
-        await self.db.execute(text('SELECT id FROM public.users WHERE id=:id FOR UPDATE'), dict(id=user_id))
-        previous = await self.db.scalar(text('SELECT id FROM research.runs WHERE id=:id'), dict(id=payload.id))
+        # Legacy runs remain readable, but new runs require a study assignment.
+        previous=await self.db.scalar(text('SELECT id FROM research.runs WHERE id=:id'),dict(id=payload.id))
         if previous:
-            row = await self.owned(payload.id, user_id)
-            if row['study_id'] != payload.study_id:
-                raise HTTPException(409, 'Идентификатор проверки уже использован.')
-            return await self.detail(payload.id, user_id)
-        study = (await self.db.execute(text('SELECT * FROM research.studies WHERE id=:id FOR SHARE'), dict(id=payload.study_id))).mappings().first()
-        if not study or not study['is_open']:
-            raise HTTPException(409, 'Исследование закрыто для новых проверок.')
-        exclusions = [dict(item) for item in (await self.db.execute(text('''
-            SELECT i.id::text AS ingredient_id, upper(i.e_code) AS e_code
-            FROM public.user_ingredient_exclusions x JOIN catalog.ingredients i ON i.id=x.ingredient_id
-            WHERE x.user_id=:user AND i.is_active AND i.e_code IS NOT NULL ORDER BY i.e_code
-        '''), dict(user=user_id))).mappings()]
-        if study['scenario'] == 'comparison' and not exclusions:
-            raise HTTPException(422, 'Сначала выберите хотя бы одну E-добавку в исключениях профиля.')
-        await self.db.execute(text('INSERT INTO research.participants(id,user_id) VALUES(:id,:user) ON CONFLICT(user_id) DO NOTHING'),
-                              dict(id=uuid4(), user=user_id))
-        participant = await self.db.scalar(text('SELECT id FROM research.participants WHERE user_id=:user'), dict(user=user_id))
-        case_id = uuid4()
-        await self.db.execute(text('INSERT INTO research.cases(id,title) VALUES(:id,:title)'), dict(id=case_id, title=payload.title))
-        await self.db.execute(text('''INSERT INTO research.runs
-            (id,study_id,participant_id,case_id,scenario,protocol_version,instruction,consent_version,exclusions,stage)
-            VALUES(:id,:study,:participant,:case,:scenario,:version,:instruction,'research-consent-v1',CAST(:exclusions AS jsonb),:stage)
-        '''), dict(id=payload.id, study=payload.study_id, participant=participant, case=case_id,
-                   scenario=study['scenario'], version=study['protocol_version'], instruction=study['instruction'],
-                   exclusions=encoded(exclusions), stage='manual_ready' if study['scenario'] == 'comparison' else 'app_ready'))
-        await self.db.execute(text('INSERT INTO research.validations(run_id) VALUES(:id)'), dict(id=payload.id))
-        await self.audit(user_id, 'run_created', payload.id)
-        return await self.detail(payload.id, user_id)
+            row=await self.owned(payload.id,user_id)
+            if row['study_id']!=payload.study_id:
+                raise HTTPException(409,'Идентификатор проверки уже использован.')
+            return await self.detail(payload.id,user_id)
+        raise HTTPException(422,'Для нового задания откройте персональную ссылку организатора.')
 
     async def change_stage(self, user_id, run_id, payload: StageInput):
         row = await self.owned(run_id, user_id, lock=True)
@@ -212,7 +193,7 @@ class ResearchService:
             if not attempt or attempt['status'] == 'processing' or not attempt['displayed_at']:
                 raise HTTPException(422, 'Сначала дождитесь отображения результата анализа.')
         if payload.action == 'abort':
-            await self.db.execute(text("UPDATE research.barcode_attempts SET status='interrupted',finished_at=now(),total_ms=NULL WHERE run_id=:id AND status IN ('scanning','lookup')"),dict(id=run_id))
+            await self.db.execute(text("UPDATE research.barcode_attempts SET status='interrupted',finished_at=now(),analysis_success=false,total_ms=GREATEST(0,round(extract(epoch FROM (now()-started_at))*1000)) WHERE run_id=:id AND status IN ('scanning','lookup')"),dict(id=run_id))
             await self.db.execute(text("UPDATE research.attempts SET status='interrupted',error='Проверка прервана',finished_at=now() WHERE run_id=:id AND status='processing'"), dict(id=run_id))
         params = {'id': run_id}
         setters = []
