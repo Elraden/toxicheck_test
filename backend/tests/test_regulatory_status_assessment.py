@@ -41,6 +41,24 @@ class AssessmentTests(unittest.TestCase):
         self.assertEqual(assess_rule(banned_rule(evaluation="reference_only"),
                                     matched_by="e_code").assessment_severity, "neutral")
 
+    def test_not_authorized_is_restricted_on_exact_matches(self):
+        original = banned_rule(regulatory_status="NOT_AUTHORIZED")
+        for matched_by in ("ingredient_id", "e_code", "alias"):
+            with self.subTest(matched_by=matched_by):
+                assessed = assess_rule(original, matched_by=matched_by)
+                self.assertEqual(assessed.assessment_severity, "forbidden")
+                self.assertEqual(assessed.conditions, original.conditions)
+                self.assertEqual(assessed.assessment_note, original.explanation)
+                self.assertEqual(IngredientResolver.highest_severity([assessed]), "forbidden")
+
+    def test_not_authorized_respects_reference_only_and_similarity(self):
+        for conditions, matched_by in (
+            ({"regulatory_status": "NOT_AUTHORIZED"}, "similarity"),
+            ({"regulatory_status": "NOT_AUTHORIZED", "evaluation": "reference_only"}, "e_code"),
+        ):
+            with self.subTest(conditions=conditions, matched_by=matched_by):
+                self.assertEqual(assess_rule(banned_rule(**conditions), matched_by=matched_by).assessment_severity, "neutral")
+
     def test_phase_out_remains_attention(self):
         assessed = assess_rule(banned_rule(regulatory_status="PHASE_OUT"), matched_by="e_code")
         self.assertEqual(assessed.assessment_severity, "attention")
