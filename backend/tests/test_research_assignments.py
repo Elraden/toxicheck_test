@@ -1,5 +1,8 @@
 """New research protocol exercised against disposable PostgreSQL only."""
 import asyncio
+import json
+from io import BytesIO
+from zipfile import ZipFile
 import os
 import unittest
 from datetime import datetime, timezone, timedelta
@@ -104,6 +107,13 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(archive_list[0]["id"],str(self.study))
         self.assertEqual(archive_list[0]["run_count"],2)
         self.assertEqual((await self.client.get("/api/admin/research/runs")).json()["total"],0)
+        self.assertEqual((await self.client.get("/api/admin/research/enrollments")).json(),[])
+        self.assertEqual((await self.client.get("/api/research/enrollments")).json(),[])
+        self.assertEqual((await self.client.get("/api/research/studies")).json(),[])
+        exported=await self.client.get("/api/admin/research/export?excel=false")
+        self.assertEqual(exported.status_code,200,exported.text if exported.status_code!=200 else "")
+        with ZipFile(BytesIO(exported.content)) as archive:
+            self.assertEqual(json.loads(archive.read("data.json")),[])
         self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.runs WHERE study_id=$1",self.study),2)
         self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.enrollments WHERE study_id=$1",self.study),1)
         restored=await self.client.post(admin+"/restore",json={})
@@ -112,6 +122,10 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get(run_path)).json()["instruction"],"Read label")
         self.assertEqual((await self.client.get("/api/admin/research/runs")).json()["total"],2)
         self.assertEqual((await self.client.get("/api/admin/research/studies?archived=true")).json(),[])
+        exported=await self.client.get("/api/admin/research/export?excel=false")
+        self.assertEqual(exported.status_code,200,exported.text if exported.status_code!=200 else "")
+        with ZipFile(BytesIO(exported.content)) as archive:
+            self.assertIn(rid,[r["id"] for r in json.loads(archive.read("data.json"))])
 
     async def test_participant_selects_product_and_codes_before_run(self):
         enrollment_id=str(uuid4())
