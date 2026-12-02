@@ -2,7 +2,7 @@ import { request, apiBaseUrl } from './http';
 import { csrfHeaders, ensureGuestSession, refreshSession } from './userSession';
 import type { IngredientAnalysis } from './backendApi';
 
-export type Study = { id: string; title: string; instruction: string; scenario: 'comparison' | 'ocr_quality'; protocol_version: string; is_open: boolean };
+export type Study = { id: string; title: string; instruction: string; scenario: 'comparison' | 'ocr_quality'; protocol_version: string; is_open: boolean; archived_at?:string|null; enrollment_count?:number; run_count?:number; photo_count?:number; unfinished_count?:number };
 export type Answers = Record<string, 'present' | 'absent' | 'unknown'>;
 export type Photo = { id: string; mime_type: string; sha256: string; size_bytes: number; uploaded_at: string };
 export type Attempt = {

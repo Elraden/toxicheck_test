@@ -76,6 +76,43 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         return await self.client.post("/api/research/runs",json=dict(id=str(uuid4()),study_id=str(self.study),
             assignment_id=self.detail["tasks"][index]["id"],title="Client cannot change assigned label",consent=True))
 
+    async def test_study_edit_preserves_old_instruction_and_archive_is_reversible(self):
+        admin="/api/admin/research/studies/"+str(self.study)
+        enrollment_path="/api/research/enrollments/"+self.eid
+        first=await self.start()
+        self.assertEqual(first.status_code,200,first.text)
+        rid=first.json()["id"]
+        run_path="/api/research/runs/"+rid
+        edited=await self.client.put(admin,json={"title":"Edited","instruction":"New instructions"})
+        self.assertEqual(edited.status_code,200,edited.text)
+        self.assertEqual((await self.client.get(run_path)).json()["instruction"],"Read label")
+        await self.conn.execute("UPDATE research.runs SET stage='completed' WHERE id=$1",UUID(rid))
+        second=await self.start(1)
+        self.assertEqual(second.status_code,200,second.text)
+        self.assertEqual(second.json()["instruction"],"New instructions")
+        self.assertEqual((await self.client.post(admin+"/archive",json={"confirmation":"wrong"})).status_code,422)
+        self.assertEqual((await self.client.get(enrollment_path)).status_code,200)
+        archived=await self.client.post(admin+"/archive",json={"confirmation":"АРХИВИРОВАТЬ"})
+        self.assertEqual(archived.status_code,200,archived.text)
+        self.assertEqual((await self.client.get(enrollment_path)).status_code,404)
+        self.assertEqual((await self.client.get(run_path)).status_code,404)
+        self.assertEqual((await self.client.post("/api/research/invitations/exchange",json={"token":self.invite})).status_code,404)
+        self.assertEqual((await self.client.post("/api/admin/research/enrollments",json=self.payload)).status_code,404)
+        self.assertEqual((await self.client.post("/api/admin/research/enrollments/"+self.eid+"/invitation",json={})).status_code,404)
+        self.assertNotIn(str(self.study),[x["id"] for x in (await self.client.get("/api/admin/research/studies")).json()])
+        archive_list=(await self.client.get("/api/admin/research/studies?archived=true")).json()
+        self.assertEqual(archive_list[0]["id"],str(self.study))
+        self.assertEqual(archive_list[0]["run_count"],2)
+        self.assertEqual((await self.client.get("/api/admin/research/runs")).json()["total"],0)
+        self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.runs WHERE study_id=$1",self.study),2)
+        self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.enrollments WHERE study_id=$1",self.study),1)
+        restored=await self.client.post(admin+"/restore",json={})
+        self.assertEqual(restored.status_code,200,restored.text)
+        self.assertEqual((await self.client.get(enrollment_path)).status_code,200)
+        self.assertEqual((await self.client.get(run_path)).json()["instruction"],"Read label")
+        self.assertEqual((await self.client.get("/api/admin/research/runs")).json()["total"],2)
+        self.assertEqual((await self.client.get("/api/admin/research/studies?archived=true")).json(),[])
+
     async def test_participant_selects_product_and_codes_before_run(self):
         enrollment_id=str(uuid4())
         payload=dict(id=enrollment_id,study_id=str(self.study))

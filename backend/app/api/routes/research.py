@@ -28,7 +28,7 @@ router = APIRouter()
 @router.get('/studies')
 async def studies(user: Principal = Depends(guest_user), db: AsyncSession = Depends(get_annotation_session)):
     async with db.begin():
-        return [dict(row) for row in (await db.execute(text('SELECT * FROM research.studies WHERE is_open ORDER BY created_at DESC'))).mappings()]
+        return [dict(row) for row in (await db.execute(text('SELECT * FROM research.studies WHERE is_open AND archived_at IS NULL ORDER BY created_at DESC'))).mappings()]
 
 
 @router.get('/runs')
@@ -37,7 +37,7 @@ async def runs(user: Principal = Depends(guest_user), db: AsyncSession = Depends
         return [dict(row) for row in (await db.execute(text('''SELECT r.id,r.stage,r.created_at,r.scenario,c.title,s.title AS study_title
             FROM research.runs r JOIN research.participants p ON p.id=r.participant_id
             JOIN research.cases c ON c.id=r.case_id JOIN research.studies s ON s.id=r.study_id
-            WHERE p.user_id=:user AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id) ORDER BY r.created_at DESC LIMIT 100'''), dict(user=user.user.id))).mappings()]
+            WHERE p.user_id=:user AND s.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id) ORDER BY r.created_at DESC LIMIT 100'''), dict(user=user.user.id))).mappings()]
 
 
 @router.post('/runs')
