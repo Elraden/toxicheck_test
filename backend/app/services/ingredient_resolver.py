@@ -134,7 +134,7 @@ class IngredientResolver:
             conditions["evidence"] = evidence[rule_id]
             if rule_id in transitions:
                 conditions["transition"] = transitions[rule_id]
-            severity = {"BANNED": "forbidden", "PHASE_OUT": "attention"}.get(row["regulatory_status"], "regulatory")
+            severity = {"BANNED": "forbidden", "NOT_AUTHORIZED": "forbidden", "PHASE_OUT": "attention"}.get(row["regulatory_status"], "regulatory")
             rules[str(row["ingredient_id"])].append(IngredientRuleOut(
                 id=rule_id, rule_type="regulatory_status", severity=severity,
                 title=row["title"], explanation=row["explanation"], citation=row["citation"],
