@@ -76,6 +76,34 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         return await self.client.post("/api/research/runs",json=dict(id=str(uuid4()),study_id=str(self.study),
             assignment_id=self.detail["tasks"][index]["id"],title="Client cannot change assigned label",consent=True))
 
+    async def test_edit_study_updates_new_runs_but_preserves_existing_snapshot(self):
+        admin="/api/admin/research/studies/"+str(self.study)
+        first=await self.start()
+        self.assertEqual(first.status_code,200,first.text)
+        rid=first.json()["id"]
+        payload={"title":"Edited study","instruction":"New instructions","protocol_version":"3"}
+        for field in payload:
+            invalid=await self.client.put(admin,json={**payload,field:"   "})
+            self.assertEqual(invalid.status_code,422,invalid.text)
+        edited=await self.client.put(admin,json=payload)
+        self.assertEqual(edited.status_code,200,edited.text)
+        study=next(x for x in (await self.client.get("/api/admin/research/studies")).json() if x["id"]==str(self.study))
+        self.assertEqual({key:study[key] for key in payload},payload)
+        self.assertEqual(study["scenario"],"comparison")
+        self.assertTrue(study["is_open"])
+        old=(await self.client.get("/api/research/runs/"+rid)).json()
+        self.assertEqual(old["instruction"],"Read label")
+        self.assertEqual(old["protocol_version"],"2")
+        self.assertEqual((await self.client.post("/api/research/invitations/exchange",json={"token":self.invite})).status_code,200)
+        enrollment=(await self.client.get("/api/research/enrollments/"+self.eid)).json()
+        self.assertEqual(enrollment["study_title"],"Edited study")
+        await self.conn.execute("UPDATE research.runs SET stage='completed' WHERE id=$1",UUID(rid))
+        second=await self.start(1)
+        self.assertEqual(second.status_code,200,second.text)
+        self.assertEqual(second.json()["instruction"],"New instructions")
+        self.assertEqual(second.json()["protocol_version"],"3")
+        self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.runs WHERE study_id=$1",self.study),2)
+
     async def test_participant_selects_product_and_codes_before_run(self):
         enrollment_id=str(uuid4())
         payload=dict(id=enrollment_id,study_id=str(self.study))

@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.identity_dependencies import require_admin, admin_write
 from app.db.session import get_annotation_session
-from app.schemas.research import StudyInput, StudyState, ValidationInput, LinkCaseInput
+from app.schemas.research import StudyInput, StudyState, StudyEdit, ValidationInput, LinkCaseInput
 from app.services.identity import Principal
 from app.services.research_service import ResearchService
 from app.services.research_storage import photo_path
@@ -67,6 +67,23 @@ async def create_study(payload: StudyInput, admin: Principal = Depends(admin_wri
             VALUES(:id,:title,:instruction,:scenario,:protocol_version)'''), {'id': study_id, **payload.model_dump()})
         await ResearchService(db).audit(admin.user.id, 'study_created', details={'study_id': str(study_id), **payload.model_dump()})
         return {'id': study_id}
+
+
+@router.put('/studies/{study_id}')
+async def edit_study(study_id: UUID, payload: StudyEdit, admin: Principal = Depends(admin_write), db: AsyncSession = Depends(get_annotation_session)):
+    updated = {key: value.strip() for key, value in payload.model_dump().items()}
+    if not all(updated.values()):
+        raise HTTPException(422, 'Введите название, инструкцию и версию протокола.')
+    async with db.begin():
+        previous = (await db.execute(text('SELECT title,instruction,protocol_version FROM research.studies WHERE id=:id FOR UPDATE'),
+                                     dict(id=study_id))).mappings().first()
+        if not previous:
+            raise HTTPException(404, 'Исследование не найдено.')
+        await db.execute(text('UPDATE research.studies SET title=:title,instruction=:instruction,protocol_version=:protocol_version WHERE id=:id'),
+                         dict(id=study_id, **updated))
+        await ResearchService(db).audit(admin.user.id, 'study_edited', details={'study_id': str(study_id),
+            'before': dict(previous), 'after': updated})
+        return {'saved': True}
 
 
 @router.put('/studies/{study_id}/state')

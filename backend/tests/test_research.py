@@ -227,3 +227,5 @@ class ResearchRulesTests(unittest.TestCase):
                 self.assertEqual(response.headers['cache-control'], 'no-store')
             for path in ('/api/admin/research/studies', '/api/admin/research/runs', '/api/admin/research/export'):
                 self.assertEqual(client.get(path).status_code, 403)
+            self.assertEqual(client.put('/api/admin/research/studies/'+str(uuid4()),
+                json={'title':'Edit','instruction':'New','protocol_version':'3'}).status_code,403)

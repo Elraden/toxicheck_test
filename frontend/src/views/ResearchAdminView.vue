@@ -12,6 +12,8 @@ const router = useRouter();
 const authorized = ref(false), busy = ref(false), error = ref(''), message = ref('');
 const studies = ref<Study[]>([]), rows = ref<RunSummary[]>([]), total = ref(0), offset = ref(0);
 const studyId = ref(''), participantId = ref(''), caseId = ref(''), stage = ref(''), validationStatus = ref(''), since = ref(''), until = ref(''), errorsOnly = ref(false);
+const editing = ref<string|null>(null), editTitle = ref(''), editInstruction = ref(''), editProtocol = ref('');
+const assignmentsVersion = ref(0);
 const title = ref(''), scenario = ref('comparison'), protocol = ref('2');
 const instruction = ref('Изучите полный состав продукта. Обратите внимание на E-добавки и незнакомые ингредиенты. Определите, присутствуют ли E-добавки из ваших исключений, в том числе под альтернативными названиями.');
 const detail = ref<ResearchRun | null>(null), reveal = ref(false), linkCase = ref('');
@@ -59,6 +61,21 @@ async function createStudy() {
     await researchWrite('/studies', { title: title.value, instruction: instruction.value, scenario: scenario.value, protocol_version: protocol.value }, true);
     studies.value = await request<Study[]>('/admin/research/studies'); title.value = '';
     message.value = 'Исследование создано закрытым. Проверьте инструкцию и откройте участие.';
+  });
+}
+function beginEdit(item: Study) {
+  editing.value = item.id; editTitle.value = item.title;
+  editInstruction.value = item.instruction; editProtocol.value = item.protocol_version;
+}
+async function saveStudy(item: Study) {
+  await task(async () => {
+    await researchWrite('/studies/' + item.id, {title: editTitle.value, instruction: editInstruction.value,
+      protocol_version: editProtocol.value}, true, 'PUT');
+    editing.value = null;
+    studies.value = await request<Study[]>('/admin/research/studies');
+    assignmentsVersion.value++;
+    await loadRows(false);
+    message.value = 'Изменения сохранены. Новые проверки получат обновлённую инструкцию и версию протокола.';
   });
 }
 async function toggleStudy(item: Study) {
@@ -119,7 +136,7 @@ onMounted(initialize);
     <p v-if="busy" role="status">Выполняем запрос…</p><p v-if="error" role="alert" class="research-error">{{ error }}</p><p v-if="message" role="status" class="research-note">{{ message }}</p>
     <p v-if="!authorized && !busy">Для просмотра нужен <RouterLink to="/app/admin">вход администратора</RouterLink>. <button @click="initialize">Проверить доступ</button></p>
     <template v-if="authorized">
-      <ResearchAssignmentsAdmin v-if="!detail" :studies="studies" />
+      <ResearchAssignmentsAdmin v-if="!detail" :key="assignmentsVersion" :studies="studies" />
       <template v-if="detail">
         <button :disabled="busy" @click="detail = null; task(() => loadRows(false))">← К списку проверок</button>
         <section class="research-card"><h2>{{ detail.case_title }}</h2><p>{{ detail.study_title }} · {{ stageNames[detail.stage] }}</p>
@@ -165,8 +182,26 @@ onMounted(initialize);
       </template>
       <template v-else>
         <details class="research-card"><summary>Исследования и ссылки участникам</summary>
-          <div v-for="item in studies" :key="item.id" class="research-card"><h3>{{ item.title }}</h3><p>{{ item.scenario === 'comparison' ? 'Ручная проверка → OCR → разметка' : 'OCR → разметка' }} · версия {{ item.protocol_version }}</p><p class="research-prewrap">{{ item.instruction }}</p><p>Выдайте персональную ссылку в разделе «Участники, задания и персональные ссылки».</p><button :disabled="busy" @click="toggleStudy(item)">{{ item.is_open ? 'Закрыть для новых участников' : 'Открыть участие' }}</button></div>
-          <form class="research-form" @submit.prevent="createStudy"><h2>Новое исследование</h2><label>Название<input v-model="title" maxlength="200" required></label><label>Сценарий<select v-model="scenario"><option value="comparison">Ручная проверка → OCR → разметка</option><option value="ocr_quality">OCR → разметка</option></select></label><label>Версия протокола<input v-model="protocol" maxlength="40" required></label><label>Инструкция участнику<textarea v-model="instruction" maxlength="10000" required></textarea></label><p class="muted">Для изменения условий создайте новую версию исследования. Условия начатых проверок сохраняются.</p><button class="research-primary" :disabled="busy">Создать исследование</button></form>
+          <div v-for="item in studies" :key="item.id" class="research-card">
+            <h3>{{ item.title }}</h3>
+            <p>{{ item.scenario === 'comparison' ? 'Ручная проверка → OCR → разметка' : 'OCR → разметка' }} · версия {{ item.protocol_version }}</p>
+            <form v-if="editing===item.id" class="research-form" @submit.prevent="saveStudy(item)">
+              <label>Название исследования<input v-model="editTitle" maxlength="200" required></label>
+              <label>Версия протокола<input v-model="editProtocol" maxlength="40" required></label>
+              <label>Инструкция участнику<textarea v-model="editInstruction" maxlength="10000" required></textarea></label>
+              <p>Уже созданные проверки сохранят исходную инструкцию и версию протокола.</p>
+              <div class="research-actions"><button class="research-primary" :disabled="busy||!editTitle.trim()||!editInstruction.trim()||!editProtocol.trim()">Сохранить</button><button type="button" :disabled="busy" @click="editing=null">Отмена</button></div>
+            </form>
+            <template v-else>
+              <p class="research-prewrap">{{ item.instruction }}</p>
+              <p>Выдайте персональную ссылку в разделе «Участники, задания и персональные ссылки».</p>
+              <div class="research-actions">
+                <button :disabled="busy" @click="toggleStudy(item)">{{ item.is_open ? 'Закрыть для новых участников' : 'Открыть участие' }}</button>
+                <button :disabled="busy" @click="beginEdit(item)">Редактировать</button>
+              </div>
+            </template>
+          </div>
+          <form class="research-form" @submit.prevent="createStudy"><h2>Новое исследование</h2><label>Название<input v-model="title" maxlength="200" required></label><label>Сценарий<select v-model="scenario"><option value="comparison">Ручная проверка → OCR → разметка</option><option value="ocr_quality">OCR → разметка</option></select></label><label>Версия протокола<input v-model="protocol" maxlength="40" required></label><label>Инструкция участнику<textarea v-model="instruction" maxlength="10000" required></textarea></label><p class="muted">Название, инструкцию и версию протокола можно изменить после создания. Условия уже созданных проверок сохраняются.</p><button class="research-primary" :disabled="busy">Создать исследование</button></form>
         </details>
         <form class="research-card research-form" @submit.prevent="task(() => loadRows())"><h2>Проверки участников</h2>
           <div class="research-grid"><label>Исследование<select v-model="studyId"><option value="">Все</option><option v-for="item in studies" :key="item.id" :value="item.id">{{ item.title }}</option></select></label><label>Этап<select v-model="stage"><option value="">Все</option><option v-for="(name,key) in stageNames" :key="key" :value="key">{{ name }}</option></select></label><label>Проверка эталона<select v-model="validationStatus"><option value="">Все</option><option v-for="(name,key) in validationNames" :key="key" :value="key">{{ name }}</option></select></label><label>Номер или ID участника<input v-model="participantId" placeholder="Все участники"></label><label>case_id<input v-model="caseId" placeholder="Все этикетки"></label><label>С даты<input v-model="since" type="date"></label><label>По дату<input v-model="until" type="date"></label></div>
