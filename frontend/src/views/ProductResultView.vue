@@ -25,6 +25,7 @@ import { getProductByBarcode } from '@/services/openFoodFacts';
 import { useScannerStore } from '@/stores/scanner';
 import { analyzeIngredients, type IngredientAnalysis, type IngredientRule, type CorrectionsResponse } from '@/services/backendApi';
 import IngredientCorrections from '@/components/IngredientCorrections.vue';
+import IngredientRules from '@/components/IngredientRules.vue';
 import { loadPersonalPreferences, personalExclusions } from '@/services/personalExclusions';
 
 type RiskLevel =
@@ -364,13 +365,6 @@ function getRiskLabel(level: RiskLevel): string {
   return { unknown: 'Нет данных', neutral: 'Нет предупреждений', warning: 'Внимание', avoid: 'Ограничения' }[level];
 }
 
-function sourceUrl(value: string | null | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    const url = new URL(value);
-    return ['https:', 'http:'].includes(url.protocol) ? url.href : undefined;
-  } catch { return undefined; }
-}
 
 async function runAnalysis(): Promise<void> {
   analysisController?.abort();
@@ -624,21 +618,7 @@ onBeforeUnmount(() => {
               <details v-if="item.rules.length" class="ingredient-evidence">
                 <summary>Правила и источники ({{ item.rules.length }})</summary>
                 <p v-if="item.matchedBy === 'similarity'">Приблизительное совпадение: {{ item.rawText }}</p>
-                <div v-for="rule in item.rules" :key="rule.id" class="ingredient-evidence__rule">
-                  <h4>{{ rule.title }}</h4>
-                  <p>{{ rule.assessment_note || rule.explanation }}</p>
-                  <template v-if="rule.conditions.evidence?.length">
-                    <p v-for="(evidence, index) in rule.conditions.evidence" :key="index">
-                      <a v-if="sourceUrl(evidence.url)" :href="sourceUrl(evidence.url)" target="_blank" rel="noopener noreferrer">{{ evidence.locator }}</a>
-                      <span v-else>{{ evidence.locator }}</span>
-                      <small v-if="evidence.verification_status !== 'verified_primary'">Нормативное основание требует проверки</small>
-                    </p>
-                  </template>
-                  <p v-else>
-                    {{ rule.citation }}
-                    <a v-if="sourceUrl(rule.source_url)" :href="sourceUrl(rule.source_url)" target="_blank" rel="noopener noreferrer">{{ rule.source_title || 'Источник' }}</a>
-                  </p>
-                </div>
+                <IngredientRules :rules="item.rules" />
               </details>
             </article>
           </div>
