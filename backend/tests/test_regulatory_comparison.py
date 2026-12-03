@@ -88,6 +88,38 @@ class RegulatoryComparisonTests(unittest.TestCase):
         self.assertEqual(self.evaluate(rule("EAEU", "PERMITTED_WITH_CONDITIONS"),
                                        rule("EU", "BANNED"), matched_by="similarity")[0], "neutral")
 
+    def test_eu_not_authorized_conflict(self):
+        level, assessed = self.evaluate(
+            rule("EAEU", "PERMITTED_WITH_CONDITIONS"), rule("EU", "NOT_AUTHORIZED"))
+        self.assertEqual(level, "attention")
+        eu = next(r for r in assessed if r.conditions["jurisdiction"] == "EU")
+        self.assertEqual(eu.conditions["jurisdiction_assessment_severity"], "forbidden")
+        self.assertIn("REGULATORY_CONFLICT", eu.conditions["warning_reasons"])
+
+    def test_eaeu_not_authorized_has_priority(self):
+        level, assessed = self.evaluate(
+            rule("EAEU", "NOT_AUTHORIZED"), rule("EU", "PERMITTED_WITH_CONDITIONS"))
+        self.assertEqual(level, "forbidden")
+        self.assertTrue(any("REGULATORY_CONFLICT" in r.conditions.get("warning_reasons", [])
+                            for r in assessed))
+
+    def test_eu_not_authorized_alone_is_unknown(self):
+        self.assertEqual(self.evaluate(rule("EU", "NOT_AUTHORIZED"))[0], "unknown")
+
+    def test_processing_aid_permission_does_not_imply_additive_permission(self):
+        level, assessed = self.evaluate(
+            rule("EAEU", "PERMITTED_WITH_CONDITIONS", scope="use_as_processing_aid"),
+            rule("EU", "NOT_AUTHORIZED"))
+        self.assertFalse(any(r.conditions.get("warning_reasons") for r in assessed))
+        self.assertEqual(level, "neutral")
+
+    def test_processing_aid_permission_does_not_override_additive_restriction(self):
+        level, assessed = self.evaluate(
+            rule("EAEU", "NOT_AUTHORIZED"),
+            rule("EAEU", "PERMITTED_WITH_CONDITIONS", scope="use_as_processing_aid"),
+            rule("EU", "PERMITTED_WITH_CONDITIONS"))
+        self.assertEqual(level, "forbidden")
+
     def test_no_rules(self):
         self.assertEqual(self.evaluate()[0], "unknown")
 
