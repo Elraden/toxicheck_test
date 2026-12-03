@@ -65,3 +65,40 @@ test('source links allow web URLs only and preserve PDF page anchors', () => {
     assert.equal(sourceUrl(value), undefined);
   }
 });
+
+test('EU restriction is explicitly foreign and marked as a normative conflict', () => {
+  const result = rulePresentation(rule('NOT_AUTHORIZED', {
+    jurisdiction: 'EU', scope: 'use_as_food_additive', warning_reasons: ['REGULATORY_CONFLICT']
+  }));
+  assert.equal(result.title, 'ЕС — Не разрешено');
+  assert.equal(result.foreign, true);
+  assert.equal(result.conflict, true);
+  assert.equal(result.scopeLabel, 'Пищевая добавка');
+});
+
+test('EAEU restriction is not described as a direct ban', () => {
+  const result = rulePresentation(rule('NOT_AUTHORIZED', { resolved_jurisdiction: 'EAEU' }));
+  assert.equal(result.title, 'ЕАЭС — Не разрешено');
+  assert.equal(result.foreign, false);
+  assert.equal(result.conflict, false);
+  assert.match(result.summary, /разрешение отсутствует/);
+});
+
+test('processing aid permission preserves scope-specific explanation', () => {
+  const input = rule('PERMITTED_WITH_CONDITIONS', {
+    jurisdiction: 'EAEU', scope: 'use_as_processing_aid'
+  });
+  input.explanation = 'Только при производстве дрожжей.';
+  const result = rulePresentation(input);
+  assert.equal(result.scopeLabel, 'Технологическое вспомогательное средство');
+  assert.equal(result.summary, input.explanation);
+});
+
+test('unverified absence of authorization stays qualified', () => {
+  const result = rulePresentation(rule('NOT_AUTHORIZED', {
+    jurisdiction: 'EU', verification_status: 'unverified'
+  }));
+  assert.equal(result.needsReview, true);
+  assert.match(result.title, /Сведения/);
+  assert.match(result.summary, /подтверждения/);
+});
