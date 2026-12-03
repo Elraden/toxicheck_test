@@ -16,8 +16,8 @@ def digest(token):
 async def enrollment(db, enrollment_id, user_id, lock=False):
     row = (await db.execute(text("""SELECT e.*,p.participant_number,s.title AS study_title,s.scenario
         FROM research.enrollments e JOIN research.participants p ON p.id=e.participant_id
-        JOIN research.studies s ON s.id=e.study_id WHERE e.id=:id AND """ + ACCESS_SQL +
-        (" FOR UPDATE OF e" if lock else "")), dict(id=enrollment_id,user=user_id))).mappings().first()
+        JOIN research.studies s ON s.id=e.study_id WHERE e.id=:id AND s.archived_at IS NULL AND """ + ACCESS_SQL +
+        (" FOR UPDATE OF e FOR SHARE OF s" if lock else "")), dict(id=enrollment_id,user=user_id))).mappings().first()
     if not row:
         raise HTTPException(404,"Назначение недоступно. Откройте действующую персональную ссылку.")
     return dict(row)
@@ -43,7 +43,7 @@ async def assignment_run(db, user_id, payload):
         raise HTTPException(409,"Сначала завершите предыдущее задание.")
     study = (await db.execute(text("SELECT * FROM research.studies WHERE id=:id FOR SHARE"),
                               dict(id=e["study_id"]))).mappings().one()
-    if not study["is_open"]:
+    if study["archived_at"] is not None or not study["is_open"]:
         raise HTTPException(409,"Исследование закрыто для новых заданий.")
     if assignment["case_id"] is None:
         # Bind participant-selected conditions atomically before the timed run.
@@ -91,7 +91,7 @@ async def restart_assignment(db, user_id, run_id):
     run=(await db.execute(text("SELECT * FROM research.runs WHERE id=:id FOR UPDATE"),dict(id=run_id))).mappings().one()
     if run["stage"] not in ("completed","aborted"):
         raise HTTPException(409,"Сначала завершите или прервите проверку.")
-    if not await db.scalar(text("SELECT is_open FROM research.studies WHERE id=:id FOR SHARE"),dict(id=e["study_id"])):
+    if not await db.scalar(text("SELECT is_open FROM research.studies WHERE id=:id AND archived_at IS NULL FOR SHARE"),dict(id=e["study_id"])):
         raise HTTPException(409,"Исследование закрыто.")
     # The old CSI belongs to the previous series of checks, not the new one.
     await db.execute(text("""INSERT INTO research.superseded_runs(run_id,assignment_id,satisfaction)

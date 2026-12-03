@@ -64,6 +64,9 @@ async def create_enrollment(payload:EnrollmentInput,admin:Principal=Depends(admi
     await throttle("research-enrollment:"+str(admin.user.id),60,3600)
     async with db.begin():
         await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:id,0))"),dict(id=str(payload.id)))
+        study=(await db.execute(text("SELECT * FROM research.studies WHERE id=:id AND archived_at IS NULL FOR SHARE"),dict(id=payload.study_id))).mappings().first()
+        if not study:
+            raise HTTPException(404,"Исследование не найдено или в архиве.")
         old=(await db.execute(text("SELECT * FROM research.enrollments WHERE id=:id"),dict(id=payload.id))).mappings().first()
         if old:
             old_cases=list((await db.scalars(text("SELECT case_id FROM research.assignments WHERE enrollment_id=:id ORDER BY position"),
@@ -77,9 +80,6 @@ async def create_enrollment(payload:EnrollmentInput,admin:Principal=Depends(admi
                 or (not payload.case_ids and bool(codes))):
                 raise HTTPException(409,"Идентификатор назначения уже использован с другими условиями.")
             return dict(old)
-        study=(await db.execute(text("SELECT * FROM research.studies WHERE id=:id FOR SHARE"),dict(id=payload.study_id))).mappings().first()
-        if not study:
-            raise HTTPException(404,"Исследование не найдено.")
         if not payload.case_ids and payload.exclusion_codes:
             raise HTTPException(422,"При свободном выборе E-добавки задаёт участник.")
         if len(set(payload.case_ids))!=len(payload.case_ids):
@@ -121,12 +121,14 @@ async def enrollments(offset:int=Query(0,ge=0),admin:Principal=Depends(require_a
                 WHERE a.enrollment_id=e.id AND r.stage IN ('completed','aborted')) AS finished_count
             FROM research.enrollments e JOIN research.participants p ON p.id=e.participant_id
             JOIN research.studies s ON s.id=e.study_id LEFT JOIN research.satisfaction rating ON rating.participant_id=p.id
+            WHERE s.archived_at IS NULL
             ORDER BY e.created_at DESC,e.id LIMIT 50 OFFSET :offset"""),dict(offset=offset))).mappings()]
 
 @router.post("/admin/research/enrollments/{id}/invitation")
 async def invitation(id:UUID,admin:Principal=Depends(admin_write),db:AsyncSession=Depends(get_annotation_session)):
     async with db.begin():
-        if not await db.scalar(text("SELECT id FROM research.enrollments WHERE id=:id FOR UPDATE"),dict(id=id)):
+        if not await db.scalar(text("""SELECT e.id FROM research.enrollments e JOIN research.studies s ON s.id=e.study_id
+            WHERE e.id=:id AND s.archived_at IS NULL FOR UPDATE OF e FOR SHARE OF s"""),dict(id=id)):
             raise HTTPException(404,"Назначение не найдено.")
         await db.execute(text("UPDATE research.invitations SET revoked_at=now() WHERE enrollment_id=:id AND revoked_at IS NULL"),dict(id=id))
         token=secrets.token_urlsafe(32)
@@ -147,8 +149,9 @@ async def revoke(id:UUID,admin:Principal=Depends(admin_write),db:AsyncSession=De
 async def exchange(payload:ExchangeInput,user:Principal=Depends(guest_write),db:AsyncSession=Depends(get_annotation_session)):
     await throttle("research-invitation:"+str(user.user.id),30,3600)
     async with db.begin():
-        inv=(await db.execute(text("""SELECT * FROM research.invitations WHERE token_hash=:token
-            AND revoked_at IS NULL AND expires_at>now() FOR SHARE"""),dict(token=digest(payload.token)))).mappings().first()
+        inv=(await db.execute(text("""SELECT i.* FROM research.invitations i JOIN research.enrollments e ON e.id=i.enrollment_id
+            JOIN research.studies s ON s.id=e.study_id WHERE i.token_hash=:token AND s.archived_at IS NULL
+            AND i.revoked_at IS NULL AND i.expires_at>now() FOR SHARE OF i,s"""),dict(token=digest(payload.token)))).mappings().first()
         if not inv:
             raise HTTPException(404,"Ссылка недействительна или отозвана. Обратитесь к организатору.")
         await db.execute(text("INSERT INTO research.access_grants(invitation_id,user_id) VALUES(:i,:u) ON CONFLICT DO NOTHING"),
@@ -159,7 +162,7 @@ async def exchange(payload:ExchangeInput,user:Principal=Depends(guest_write),db:
 async def my_enrollments(user:Principal=Depends(guest_user),db:AsyncSession=Depends(get_annotation_session)):
     async with db.begin():
         return [dict(r) for r in (await db.execute(text("""SELECT e.id,p.participant_number,s.title FROM research.enrollments e
-            JOIN research.participants p ON p.id=e.participant_id JOIN research.studies s ON s.id=e.study_id WHERE """+
+            JOIN research.participants p ON p.id=e.participant_id JOIN research.studies s ON s.id=e.study_id WHERE s.archived_at IS NULL AND """+
             ACCESS_SQL+" ORDER BY e.created_at DESC"),dict(user=user.user.id))).mappings()]
 
 @router.get("/research/enrollments/{id}")

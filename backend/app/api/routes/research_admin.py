@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.identity_dependencies import require_admin, admin_write
 from app.db.session import get_annotation_session
-from app.schemas.research import StudyInput, StudyState, ValidationInput, LinkCaseInput
+from app.schemas.research import StudyInput, StudyState, StudyEdit, StudyArchive, ValidationInput, LinkCaseInput
 from app.services.identity import Principal
 from app.services.research_service import ResearchService
 from app.services.research_storage import photo_path
@@ -23,7 +23,7 @@ router = APIRouter(dependencies=[Depends(require_admin)])
 
 
 def filters(study_id=None, participant_id=None, case_id=None, stage=None, validation=None, since=None, until=None, errors=False):
-    clauses, params = ['NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id)'], {}
+    clauses, params = ['NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id)', 'EXISTS (SELECT 1 FROM research.studies active_study WHERE active_study.id=r.study_id AND active_study.archived_at IS NULL)'], {}
     for column, value in [('study_id', study_id), ('participant_id', participant_id), ('case_id', case_id), ('stage', stage)]:
         if value is not None:
             clauses.append(f'r.{column}=:{column}')
@@ -54,9 +54,16 @@ def query_filters(study_id: UUID | None = None, participant_id: UUID | None = No
 
 
 @router.get('/studies')
-async def studies(db: AsyncSession = Depends(get_annotation_session)):
+async def studies(archived: bool = False, db: AsyncSession = Depends(get_annotation_session)):
     async with db.begin():
-        return [dict(row) for row in (await db.execute(text('SELECT * FROM research.studies ORDER BY created_at DESC'))).mappings()]
+        return [dict(row) for row in (await db.execute(text("""SELECT s.*,
+            (SELECT count(*) FROM research.enrollments e WHERE e.study_id=s.id) AS enrollment_count,
+            (SELECT count(*) FROM research.runs r WHERE r.study_id=s.id) AS run_count,
+            (SELECT count(*) FROM research.photos p JOIN research.runs r ON r.id=p.run_id WHERE r.study_id=s.id) AS photo_count,
+            (SELECT count(*) FROM research.runs r WHERE r.study_id=s.id AND r.stage NOT IN ('completed','aborted')
+                AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id)) AS unfinished_count
+            FROM research.studies s WHERE (s.archived_at IS NOT NULL)=:archived
+            ORDER BY s.created_at DESC,s.id"""), dict(archived=archived))).mappings()]
 
 
 @router.post('/studies')
@@ -69,10 +76,62 @@ async def create_study(payload: StudyInput, admin: Principal = Depends(admin_wri
         return {'id': study_id}
 
 
+@router.put('/studies/{study_id}')
+async def edit_study(study_id: UUID, payload: StudyEdit, admin: Principal = Depends(admin_write), db: AsyncSession = Depends(get_annotation_session)):
+    title, instruction = payload.title.strip(), payload.instruction.strip()
+    if not title or not instruction:
+        raise HTTPException(422, 'Введите название и инструкцию.')
+    async with db.begin():
+        previous = (await db.execute(text('SELECT * FROM research.studies WHERE id=:id AND archived_at IS NULL FOR UPDATE'), dict(id=study_id))).mappings().first()
+        if not previous:
+            raise HTTPException(404, 'Активное исследование не найдено.')
+        await db.execute(text('UPDATE research.studies SET title=:title,instruction=:instruction WHERE id=:id'),
+                         dict(id=study_id,title=title,instruction=instruction))
+        await ResearchService(db).audit(admin.user.id, 'study_edited', details={'study_id': str(study_id),
+            'before': {'title': previous['title'], 'instruction': previous['instruction']},
+            'after': {'title': title, 'instruction': instruction}})
+        return {'saved': True}
+
+
+@router.post('/studies/{study_id}/archive')
+async def archive_study(study_id: UUID, payload: StudyArchive, admin: Principal = Depends(admin_write), db: AsyncSession = Depends(get_annotation_session)):
+    async with db.begin():
+        study = (await db.execute(text('SELECT archived_at FROM research.studies WHERE id=:id FOR UPDATE'), dict(id=study_id))).mappings().first()
+        if not study:
+            raise HTTPException(404, 'Исследование не найдено.')
+        if study['archived_at'] is not None:
+            return {'saved': True}
+        # Do not interrupt an expensive analysis already in progress.
+        active = await db.scalar(text("""SELECT EXISTS(
+            SELECT 1 FROM research.attempts a JOIN research.runs r ON r.id=a.run_id
+                WHERE r.study_id=:id AND a.status='processing'
+            UNION ALL
+            SELECT 1 FROM research.barcode_attempts b JOIN research.runs r ON r.id=b.run_id
+                WHERE r.study_id=:id AND b.status IN ('scanning','lookup')
+        )"""), dict(id=study_id))
+        if active:
+            raise HTTPException(409, 'Сначала завершите или прервите активное распознавание OCR/Barcode.')
+        await db.execute(text('UPDATE research.studies SET archived_at=now() WHERE id=:id'), dict(id=study_id))
+        await ResearchService(db).audit(admin.user.id, 'study_archived', details={'study_id': str(study_id)})
+        return {'saved': True}
+
+
+@router.post('/studies/{study_id}/restore')
+async def restore_study(study_id: UUID, admin: Principal = Depends(admin_write), db: AsyncSession = Depends(get_annotation_session)):
+    async with db.begin():
+        study = (await db.execute(text('SELECT archived_at FROM research.studies WHERE id=:id FOR UPDATE'), dict(id=study_id))).mappings().first()
+        if not study:
+            raise HTTPException(404, 'Исследование не найдено.')
+        if study['archived_at'] is not None:
+            await db.execute(text('UPDATE research.studies SET archived_at=NULL WHERE id=:id'), dict(id=study_id))
+            await ResearchService(db).audit(admin.user.id, 'study_restored', details={'study_id': str(study_id)})
+        return {'saved': True}
+
+
 @router.put('/studies/{study_id}/state')
 async def study_state(study_id: UUID, payload: StudyState, admin: Principal = Depends(admin_write), db: AsyncSession = Depends(get_annotation_session)):
     async with db.begin():
-        updated = await db.scalar(text('UPDATE research.studies SET is_open=:open WHERE id=:id RETURNING id'), dict(id=study_id, open=payload.is_open))
+        updated = await db.scalar(text('UPDATE research.studies SET is_open=:open WHERE id=:id AND archived_at IS NULL RETURNING id'), dict(id=study_id, open=payload.is_open))
         if not updated:
             raise HTTPException(404, 'Исследование не найдено.')
         await ResearchService(db).audit(admin.user.id, 'study_state_changed', details={'study_id': str(study_id), **payload.model_dump()})

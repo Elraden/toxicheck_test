@@ -10,8 +10,10 @@ import ResearchAssignmentsAdmin from '@/components/ResearchAssignmentsAdmin.vue'
 
 const router = useRouter();
 const authorized = ref(false), busy = ref(false), error = ref(''), message = ref('');
-const studies = ref<Study[]>([]), rows = ref<RunSummary[]>([]), total = ref(0), offset = ref(0);
+const studies = ref<Study[]>([]), archivedStudies = ref<Study[]>([]), rows = ref<RunSummary[]>([]), total = ref(0), offset = ref(0);
 const studyId = ref(''), participantId = ref(''), caseId = ref(''), stage = ref(''), validationStatus = ref(''), since = ref(''), until = ref(''), errorsOnly = ref(false);
+const editing = ref<string|null>(null), editTitle = ref(''), editInstruction = ref('');
+const archiving = ref<Study|null>(null), archiveConfirmation = ref(''), assignmentsVersion = ref(0);
 const title = ref(''), scenario = ref('comparison'), protocol = ref('2');
 const instruction = ref('Изучите полный состав продукта. Обратите внимание на E-добавки и незнакомые ингредиенты. Определите, присутствуют ли E-добавки из ваших исключений, в том числе под альтернативными названиями.');
 const detail = ref<ResearchRun | null>(null), reveal = ref(false), linkCase = ref('');
@@ -45,20 +47,58 @@ async function loadRows(reset = true) {
   const page = await request<{ items: RunSummary[]; total: number }>(`/admin/research/runs?${params}`);
   rows.value = page.items; total.value = page.total;
 }
+async function loadStudies() {
+  const [active, archived] = await Promise.all([
+    request<Study[]>('/admin/research/studies'), request<Study[]>('/admin/research/studies?archived=true')
+  ]);
+  studies.value = active; archivedStudies.value = archived;
+}
 async function initialize() {
   await task(async () => {
     const state = await refreshSession();
     if (!state.admin) return;
     await request('/admin/me'); authorized.value = true;
-    studies.value = await request<Study[]>('/admin/research/studies');
+    await loadStudies();
     await loadRows();
   });
 }
 async function createStudy() {
   await task(async () => {
     await researchWrite('/studies', { title: title.value, instruction: instruction.value, scenario: scenario.value, protocol_version: protocol.value }, true);
-    studies.value = await request<Study[]>('/admin/research/studies'); title.value = '';
+    await loadStudies(); title.value = '';
     message.value = 'Исследование создано закрытым. Проверьте инструкцию и откройте участие.';
+  });
+}
+function beginEdit(item:Study) {
+  editing.value=item.id; editTitle.value=item.title; editInstruction.value=item.instruction; archiving.value=null;
+}
+async function saveStudy(item:Study) {
+  await task(async()=>{
+    await researchWrite('/studies/'+item.id,{title:editTitle.value,instruction:editInstruction.value},true,'PUT');
+    editing.value=null; await loadStudies(); assignmentsVersion.value++; await loadRows();
+    message.value='Описание сохранено. Новые проверки получат обновлённую инструкцию.';
+  });
+}
+function beginArchive(item:Study) {
+  archiving.value=item; archiveConfirmation.value=''; editing.value=null;
+}
+async function archiveStudy() {
+  const item=archiving.value;
+  if(!item||archiveConfirmation.value!=='АРХИВИРОВАТЬ')return;
+  await task(async()=>{
+    await researchWrite('/studies/'+item.id+'/archive',{confirmation:archiveConfirmation.value},true);
+    archiving.value=null; archiveConfirmation.value='';
+    if(studyId.value===item.id)studyId.value='';
+    await loadStudies(); assignmentsVersion.value++; await loadRows();
+    message.value='Исследование перемещено в архив. Все данные сохранены.';
+  });
+}
+async function restoreStudy(item:Study) {
+  if(!window.confirm('Восстановить исследование «'+item.title+'»? Действующие персональные ссылки снова будут доступны.'))return;
+  await task(async()=>{
+    await researchWrite('/studies/'+item.id+'/restore',{},true);
+    await loadStudies(); assignmentsVersion.value++; await loadRows();
+    message.value='Исследование восстановлено.';
   });
 }
 async function toggleStudy(item: Study) {
@@ -119,7 +159,7 @@ onMounted(initialize);
     <p v-if="busy" role="status">Выполняем запрос…</p><p v-if="error" role="alert" class="research-error">{{ error }}</p><p v-if="message" role="status" class="research-note">{{ message }}</p>
     <p v-if="!authorized && !busy">Для просмотра нужен <RouterLink to="/app/admin">вход администратора</RouterLink>. <button @click="initialize">Проверить доступ</button></p>
     <template v-if="authorized">
-      <ResearchAssignmentsAdmin v-if="!detail" :studies="studies" />
+      <ResearchAssignmentsAdmin v-if="!detail" :key="assignmentsVersion" :studies="studies" />
       <template v-if="detail">
         <button :disabled="busy" @click="detail = null; task(() => loadRows(false))">← К списку проверок</button>
         <section class="research-card"><h2>{{ detail.case_title }}</h2><p>{{ detail.study_title }} · {{ stageNames[detail.stage] }}</p>
@@ -165,7 +205,44 @@ onMounted(initialize);
       </template>
       <template v-else>
         <details class="research-card"><summary>Исследования и ссылки участникам</summary>
-          <div v-for="item in studies" :key="item.id" class="research-card"><h3>{{ item.title }}</h3><p>{{ item.scenario === 'comparison' ? 'Ручная проверка → OCR → разметка' : 'OCR → разметка' }} · версия {{ item.protocol_version }}</p><p class="research-prewrap">{{ item.instruction }}</p><p>Выдайте персональную ссылку в разделе «Участники, задания и персональные ссылки».</p><button :disabled="busy" @click="toggleStudy(item)">{{ item.is_open ? 'Закрыть для новых участников' : 'Открыть участие' }}</button></div>
+          <div v-for="item in studies" :key="item.id" class="research-card">
+            <h3>{{ item.title }}</h3>
+            <p>{{ item.scenario === 'comparison' ? 'Ручная проверка → OCR → разметка' : 'OCR → разметка' }} · версия {{ item.protocol_version }}</p>
+            <form v-if="editing===item.id" class="research-form" @submit.prevent="saveStudy(item)">
+              <label>Название<input v-model="editTitle" maxlength="200" required></label>
+              <label>Инструкция участнику<textarea v-model="editInstruction" maxlength="10000" required></textarea></label>
+              <p>Изменения применяются к новым проверкам. Уже созданные сохраняют исходную инструкцию.</p>
+              <div class="research-actions"><button class="research-primary" :disabled="busy||!editTitle.trim()||!editInstruction.trim()">Сохранить</button><button type="button" :disabled="busy" @click="editing=null">Отмена</button></div>
+            </form>
+            <template v-else>
+              <p class="research-prewrap">{{ item.instruction }}</p>
+              <p>Выдайте персональную ссылку в разделе «Участники, задания и персональные ссылки».</p>
+              <div class="research-actions">
+                <button :disabled="busy" @click="toggleStudy(item)">{{ item.is_open ? 'Закрыть для новых участников' : 'Открыть участие' }}</button>
+                <button :disabled="busy" @click="beginEdit(item)">Редактировать</button>
+                <button :disabled="busy" @click="beginArchive(item)">В архив</button>
+              </div>
+            </template>
+            <form v-if="archiving?.id===item.id" class="research-card research-form" @submit.prevent="archiveStudy">
+              <h3>Архивировать исследование?</h3>
+              <p>«{{item.title}}» исчезнет из рабочих списков и выгрузок. Ссылки участников перестанут действовать до восстановления. Все данные и фотографии останутся в БД и хранилище.</p>
+              <p>Назначений: {{item.enrollment_count??0}} · Проверок (включая технический архив): {{item.run_count??0}} · Фото: {{item.photo_count??0}}.</p>
+              <p v-if="item.unfinished_count" class="research-error">Незавершённых проверок: {{item.unfinished_count}}. Не архивируйте во время эксперимента: при восстановлении время активных этапов может включить период архива.</p>
+              <label>Для подтверждения введите АРХИВИРОВАТЬ<input v-model="archiveConfirmation" autocomplete="off"></label>
+              <div class="research-actions"><button type="button" :disabled="busy" @click="archiving=null;archiveConfirmation=''">Отмена</button><button class="research-danger" :disabled="busy||archiveConfirmation!=='АРХИВИРОВАТЬ'">Архивировать</button></div>
+            </form>
+          </div>
+          <details class="research-card">
+            <summary>Архив исследований ({{archivedStudies.length}})</summary>
+            <p v-if="!archivedStudies.length">Архив пуст.</p>
+            <article v-for="item in archivedStudies" :key="item.id" class="research-card">
+              <h3>{{item.title}}</h3>
+              <p class="research-prewrap">{{item.instruction}}</p>
+              <p>Назначений: {{item.enrollment_count??0}} · Проверок: {{item.run_count??0}} · Фото: {{item.photo_count??0}}.</p>
+              <p v-if="item.archived_at">В архиве с {{new Date(item.archived_at).toLocaleString('ru')}}.</p>
+              <button :disabled="busy" @click="restoreStudy(item)">Восстановить</button>
+            </article>
+          </details>
           <form class="research-form" @submit.prevent="createStudy"><h2>Новое исследование</h2><label>Название<input v-model="title" maxlength="200" required></label><label>Сценарий<select v-model="scenario"><option value="comparison">Ручная проверка → OCR → разметка</option><option value="ocr_quality">OCR → разметка</option></select></label><label>Версия протокола<input v-model="protocol" maxlength="40" required></label><label>Инструкция участнику<textarea v-model="instruction" maxlength="10000" required></textarea></label><p class="muted">Для изменения условий создайте новую версию исследования. Условия начатых проверок сохраняются.</p><button class="research-primary" :disabled="busy">Создать исследование</button></form>
         </details>
         <form class="research-card research-form" @submit.prevent="task(() => loadRows())"><h2>Проверки участников</h2>
