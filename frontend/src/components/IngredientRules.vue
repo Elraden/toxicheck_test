@@ -12,6 +12,9 @@ const items = computed(() => props.rules.map(rule => ({ rule, ...rulePresentatio
   <div class="ingredient-rules">
     <article v-for="item in items" :key="item.rule.id" class="rule">
       <h4>{{ item.title }}</h4>
+      <p v-if="item.scopeLabel" class="rule-scope">{{ item.scopeLabel }}</p>
+      <p v-if="item.conflict" class="verification-note">Нормативные требования ЕАЭС и ЕС различаются. Это не доказывает вред ингредиента.</p>
+      <p v-if="item.foreign" class="rule-scope">Справочно: нормы ЕС не определяют разрешение на применение в ЕАЭС.</p>
       <p v-if="item.summary">{{ item.summary }}</p>
       <p v-if="item.needsReview" class="verification-note">Требует проверки по первоисточнику.</p>
       <details>
@@ -41,6 +44,7 @@ const items = computed(() => props.rules.map(rule => ({ rule, ...rulePresentatio
 .rule { padding: 16px 0; border-bottom: 1px solid #dfe6e3; }
 .rule h4 { font-size: 15px; line-height: 1.5; }
 .rule p { margin-top: 8px; font-size: 14px; line-height: 1.65; color: #52605a; }
+.rule .rule-scope { font-size: 12px; color: #52605a; }
 .rule .verification-note { color: #875607; font-size: 12px; }
 .rule summary { width: fit-content; padding: 12px 0; color: #24684f; cursor: pointer; font-size: 13px; line-height: 1.5; }
 .rule .rule-context { margin: 0 0 12px; font-size: 13px; white-space: pre-line; }

@@ -14,7 +14,7 @@ export function alternativeNames(ingredient: IngredientDetail): string[] {
   });
 }
 
-export function rulePresentation(rule: IngredientRule) {
+function baseRulePresentation(rule: IngredientRule) {
   const needsReview = Boolean(rule.conditions.primary_basis_required ||
     rule.conditions.production_ready === false ||
     rule.conditions.verification_status !== 'verified_primary');
@@ -23,6 +23,10 @@ export function rulePresentation(rule: IngredientRule) {
     case 'PERMITTED_WITH_CONDITIONS':
       return { title: 'Применение с условиями',
         summary: 'Разрешение на применение зависит от вида продукта и количества добавки.', needsReview };
+    case 'NOT_AUTHORIZED':
+      return { title: needsReview ? 'Сведения об отсутствии разрешения' : 'Не разрешено',
+        summary: needsReview ? 'Отсутствие разрешения требует подтверждения.' :
+          'В указанной области применения нормативное разрешение отсутствует.', needsReview };
     case 'BANNED':
       return { title: needsReview ? 'Сведения о запрете' : 'Запрет применения',
         summary: needsReview ? 'Информация о запрете требует подтверждения.' :
@@ -33,6 +37,25 @@ export function rulePresentation(rule: IngredientRule) {
     default:
       return { title: rule.title, summary: rule.assessment_note || rule.explanation, needsReview };
   }
+}
+
+export function rulePresentation(rule: IngredientRule) {
+  const base = baseRulePresentation(rule);
+  const region = (rule.conditions.resolved_jurisdiction || rule.conditions.jurisdiction || '').trim().toUpperCase();
+  const jurisdiction = ({ EAEU: 'ЕАЭС', EU: 'ЕС', RU: 'Россия' } as Record<string, string>)[region] || region;
+  const scope = rule.conditions.scope;
+  const scopeLabel = scope === 'use_as_food_additive' ? 'Пищевая добавка' :
+    scope === 'use_as_processing_aid' ? 'Технологическое вспомогательное средство' : '';
+  const conflict = rule.conditions.warning_reasons?.includes('REGULATORY_CONFLICT') ?? false;
+  return {
+    ...base,
+    title: jurisdiction ? jurisdiction + ' — ' + base.title : base.title,
+    summary: scope === 'use_as_processing_aid' && rule.conditions.regulatory_status === 'PERMITTED_WITH_CONDITIONS'
+      ? rule.explanation || 'Разрешение относится только к технологическому применению.' : base.summary,
+    scopeLabel,
+    conflict,
+    foreign: region === 'EU',
+  };
 }
 
 export function documentLabel(value: string | null | undefined): string {
