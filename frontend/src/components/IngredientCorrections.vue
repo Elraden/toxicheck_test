@@ -3,12 +3,14 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Pencil, Save } from 'lucide-vue-next';
 import { getIngredients, saveIngredientCorrections, type CorrectionsResponse, type IngredientCorrection, type IngredientSummary } from '@/services/backendApi';
 import { personalExclusions } from '@/services/personalExclusions';
+import type { IngredientFragment } from '@/services/backendApi';
 
 const props = defineProps<{
   requestId: string;
   composition: string;
   tokens: string[];
   unmatched: string[];
+  fragments?: IngredientFragment[];
   uncertain?: boolean;
 }>();
 const emit = defineEmits<{ corrected: [result: CorrectionsResponse] }>();
@@ -23,10 +25,30 @@ const suggestions = ref<IngredientSummary[]>([]);
 let timer: ReturnType<typeof setTimeout> | undefined;
 let controller: AbortController | undefined;
 let alive = true;
-const rows = computed(() => (props.tokens.length ? props.tokens : ['']).map((raw, index) => ({ raw, index }))
-  .filter((row) => props.uncertain || editAll.value || !row.raw || props.unmatched.includes(row.raw)));
-const changes = computed(() => (props.tokens.length ? props.tokens : ['']).map((raw, index) => ({ raw, index }))
-  .filter((row) => drafts.value[row.index]?.trim()));
+const rows = computed(() => {
+  if (!props.uncertain && !editAll.value && props.fragments?.length) {
+    return props.fragments
+      .filter(f => ['unknown', 'conflict', 'negated'].includes(f.kind))
+      .map((f, index) => ({ index, token: f.token_index, raw: f.raw_text, start: f.start, end: f.end, kind: f.kind }));
+  }
+  return (props.tokens.length ? props.tokens : ['']).map((raw, index) => ({
+    raw, index, token: index, start: 0, end: Array.from(raw).length, kind: 'unknown'
+  })).filter(row => props.uncertain || editAll.value || !row.raw || props.unmatched.includes(row.raw));
+});
+const changes = computed(() => {
+  const updated = new Map<number, string[]>();
+  // The API addresses whole tokens. Splice from the end using Python code point offsets.
+  for (const row of [...rows.value].reverse()) {
+    const text = drafts.value[row.index]?.trim();
+    if (!text) continue;
+    const chars = updated.get(row.token) ?? Array.from(props.tokens[row.token] ?? '');
+    chars.splice(row.start, row.end - row.start, text);
+    updated.set(row.token, chars);
+  }
+  return Array.from(updated, ([index, chars]) => ({
+    index, raw: props.tokens[index] ?? '', text: chars.join('')
+  }));
+});
 const listId = computed(() => `corrections-${props.requestId}`);
 
 watch(() => props.composition, () => {
@@ -59,7 +81,7 @@ async function save(): Promise<void> {
   saving.value = true;
   error.value = '';
   const corrections: IngredientCorrection[] = changes.value.map((row) => {
-    const text = drafts.value[row.index]!.trim();
+    const text = row.text;
     const previous = ids.get(row.index);
     const id = previous?.text === text ? previous.id : crypto.randomUUID();
     ids.set(row.index, { text, id });
@@ -86,13 +108,15 @@ onBeforeUnmount(() => { alive = false; clearTimeout(timer); controller?.abort();
   <section class="corrections" aria-labelledby="corrections-title">
     <header class="corrections__header">
       <h2 id="corrections-title">{{ uncertain ? 'Проверьте состав' : rows.length ? 'Требуют уточнения' : 'Уточнение состава' }} <span v-if="rows.length">{{ rows.length }}</span></h2>
-      <button v-if="!uncertain" type="button" class="corrections__edit" :disabled="saving" :aria-pressed="editAll" @click="editAll = !editAll">
+      <button v-if="!uncertain" type="button" class="corrections__edit" :disabled="saving || !!changes.length" :aria-pressed="editAll" @click="drafts = {}; editAll = !editAll">
         <Pencil :size="16" aria-hidden="true" />{{ editAll ? 'Только нераспознанные' : 'Исправить весь состав' }}
       </button>
     </header>
     <form v-if="rows.length" @submit.prevent="save">
       <fieldset :disabled="saving">
         <div v-for="row in rows" :key="row.index" class="correction-row">
+          <strong v-if="row.kind === 'conflict'">Название и код расходятся. Сверьте оба с этикеткой.</strong>
+          <strong v-if="row.kind === 'negated'">Обнаружено отрицание. Этот фрагмент не включён в состав.</strong>
           <p class="correction-row__raw">{{ row.raw || 'Состав не распознан' }}</p>
           <label :for="`${listId}-${row.index}`">Правильное название</label>
           <input :id="`${listId}-${row.index}`" v-model="drafts[row.index]" :list="activeRow === row.index ? listId : undefined"
@@ -110,7 +134,7 @@ onBeforeUnmount(() => { alive = false; clearTimeout(timer); controller?.abort();
       </button>
       <p v-if="changes.length > 50" class="corrections__error">За один раз можно сохранить до 50 исправлений.</p>
     </form>
-    <p v-else class="corrections__empty">Нераспознанных фрагментов нет</p>
+    <p v-else class="corrections__hint">Если в составе что-то пропущено, откройте редактирование и дополните текст.</p>
   </section>
 </template>
 
@@ -129,7 +153,8 @@ input:focus-visible { outline: 2px solid #218060; outline-offset: 2px; }
 .corrections__save { display: inline-flex; gap: 8px; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin-top: 12px; border: 0; border-radius: 8px; background: #19845f; color: white; padding: 10px; font: inherit; font-size: 14px; cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
 .corrections__error { color: #b42332; font-size: 13px; margin-top: 10px; overflow-wrap: anywhere; }
-.corrections__empty { font-size: 13px; color: #66736e; }
+.corrections__hint { font-size: 13px; color: #52615b; }
+#corrections-title { scroll-margin-top: 80px; }
 .corrections__confirmation { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .corrections__confirmation input { width: 20px; height: 20px; min-height: 20px; flex: 0 0 auto; }
 </style>

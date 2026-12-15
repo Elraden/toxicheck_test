@@ -27,8 +27,18 @@ export type MatchedIngredient = {
   rules: IngredientRule[];
 };
 
+export type IngredientFragment = {
+  token_index: number;
+  start: number;
+  end: number;
+  raw_text: string;
+  kind: 'exact' | 'possible' | 'context' | 'unknown' | 'negated' | 'conflict';
+  ingredient_id: string | null;
+};
+
 export type IngredientAnalysis = {
   tokens?: string[];
+  fragments?: IngredientFragment[];
   matched: MatchedIngredient[];
   unmatched: string[];
   verdict: {
@@ -107,6 +117,7 @@ export function getIngredient(id: string, signal?: AbortSignal) {
 
 export type OcrHazard = {tokenRaw:string;eCode:string;name:string;ingredientId:string;certainty:'high'|'needs_verification';citations:string[]};
 export type CompositionScanResponse = {
+  outsideCompositionCodes?: string[];
   flaggedHazards?: OcrHazard[];
   queuedForReview?: number;
   reviewQueueStatus?: string;
@@ -151,7 +162,8 @@ export async function saveIngredientCorrections(requestId: string, ingredientsTe
 
 export async function scanCompositionImage(
   imageBase64: string,
-  captureSource = 'unknown'
+  captureSource = 'unknown',
+  excludedIngredientIds: string[] = []
 ): Promise<CompositionScanResponse> {
   const response = await fetch(
     `${apiBaseUrl}/scan/composition`,
@@ -163,7 +175,8 @@ export async function scanCompositionImage(
       },
       body: JSON.stringify({
         imageBase64,
-        captureSource
+        captureSource,
+        preferences: { excludedIngredientIds }
       })
     }
   );

@@ -5,12 +5,16 @@ children). Child RSS: sampled Tesseract processes (not exact high-water mark).
 Python CPU: calling worker thread only, so other FastAPI threads are excluded.
 """
 import os
-import resource
 import threading
 import time
 from pathlib import Path
 
 import psutil
+
+try:
+    import resource
+except ImportError:  # Windows has no RUSAGE_CHILDREN.
+    resource = None
 
 
 def process_rss():
@@ -68,7 +72,8 @@ class OCRResourceMonitor:
             self._stop.wait(self.interval)
 
     def start(self):
-        self._before_children = resource.getrusage(resource.RUSAGE_CHILDREN)
+        if resource is not None:
+            self._before_children = resource.getrusage(resource.RUSAGE_CHILDREN)
         self._before_thread = time.thread_time()
         self._before_process = time.process_time()
         self._thread = threading.Thread(target=self._collect, daemon=True)
@@ -78,11 +83,13 @@ class OCRResourceMonitor:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=1)
-        after = resource.getrusage(resource.RUSAGE_CHILDREN)
-        child_cpu = max(0, (
-            after.ru_utime + after.ru_stime
-            - self._before_children.ru_utime - self._before_children.ru_stime
-        ) * 1000)
+        child_cpu = None
+        if resource is not None and self._before_children is not None:
+            after = resource.getrusage(resource.RUSAGE_CHILDREN)
+            child_cpu = max(0, (
+                after.ru_utime + after.ru_stime
+                - self._before_children.ru_utime - self._before_children.ru_stime
+            ) * 1000)
         python_thread_cpu = max(0, (time.thread_time() - self._before_thread) * 1000)
         parent_cpu = max(0, (time.process_time() - self._before_process) * 1000)
         self._sample()

@@ -1,12 +1,14 @@
-import re
 from collections import defaultdict
 from datetime import date
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.schemas.ingredients import IngredientRuleOut, MatchedIngredientOut, ResolveIngredientsResponse
-from app.services.normalization import normalize_e_code, normalize_text, split_ingredients_text
+from app.schemas.ingredients import (
+    IngredientFragment, IngredientRuleOut, MatchedIngredientOut, ResolveIngredientsResponse,
+)
+from app.services.ingredient_fragments import alias_queries, exact_pieces, partition
+from app.services.normalization import normalize_e_code, split_ingredients_text
 from app.services.regulatory_rules import assess_rule
 
 
@@ -14,34 +16,50 @@ class IngredientResolver:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
+    async def _resolve_remaining(self, pieces):
+        """Label mode only accepts exact matches."""
+
     async def resolve(self, ingredients_text: str) -> ResolveIngredientsResponse:
-        parts = [(raw, None if re.search(r"\b(?:без|without|free\s+from)\b", raw, re.IGNORECASE)
-                  else normalize_e_code(raw), normalize_text(raw))
-                 for raw in split_ingredients_text(ingredients_text)]
-        codes = await self._match_codes(sorted({code.lower() for _, code, _ in parts if code}))
-        aliases = await self._match_aliases(sorted({alias for _, code, alias in parts if not code and alias}))
-        matches, unmatched, seen = [], [], set()
-        for raw, code, alias in parts:
-            # An unknown subtype must not silently fall back to its parent code or a name.
-            match = codes.get(code.lower()) if code else aliases.get(alias)
-            if match is None:
-                unmatched.append(raw)
-                continue
-            identifier = str(match["ingredient_id"])
-            if identifier not in seen:
-                seen.add(identifier)
-                matches.append((raw, match))
-        rules_by_ingredient = await self._load_rules(sorted(seen))
+        tokens = split_ingredients_text(ingredients_text)
+        parts = partition(tokens)
+        codes = await self._match_codes(sorted({
+            normalize_e_code(part.raw).lower() for part in parts if part.kind == "code"
+        }))
+        aliases = await self._match_aliases(alias_queries(parts))
+        pieces = list(exact_pieces(tokens, parts, aliases, codes))
+        await self._resolve_remaining(pieces)
+
+        # Keep every mention. Only the cards are unique, with the strongest evidence
+        # used for rule assessment even when approximate text occurred first.
+        by_id = {}
+        fragments = []
+        unmatched = []
+        priority = {"similarity": 0, "alias": 1, "e_code": 2}
+        for part in pieces:
+            row = part.row
+            identifier = str(row["ingredient_id"]) if row else None
+            fragments.append(IngredientFragment(
+                token_index=part.token_index, start=part.start, end=part.end,
+                raw_text=part.raw, kind=part.kind, ingredient_id=identifier,
+            ))
+            if row:
+                strength = (priority[row["matched_by"]], row["match_score"])
+                if identifier not in by_id or strength > by_id[identifier][0]:
+                    by_id[identifier] = (strength, part)
+            elif part.kind != "context":
+                unmatched.append(part.raw)
+
+        rules_by_ingredient = await self._load_rules(sorted(by_id))
         matched = []
-        for raw, match in matches:
-            identifier = str(match["ingredient_id"])
+        for identifier, (_, part) in by_id.items():
+            match = part.row
             rules = self.assess_rules(rules_by_ingredient.get(identifier, []), match["matched_by"])
             matched.append(MatchedIngredientOut(
                 ingredient_id=identifier, name=match["name"], code=match["code"],
-                raw_text=raw, matched_by=match["matched_by"], match_score=match["match_score"],
+                raw_text=part.raw, matched_by=match["matched_by"], match_score=match["match_score"],
                 severity=self.highest_severity(rules), rules=rules,
             ))
-        return ResolveIngredientsResponse(matched=matched, unmatched=unmatched)
+        return ResolveIngredientsResponse(matched=matched, unmatched=unmatched, fragments=fragments)
 
     async def catalog_rules(self, ingredient_ids: list[str]) -> dict[str, list[IngredientRuleOut]]:
         return {identifier: self.assess_rules(rules, "ingredient_id")

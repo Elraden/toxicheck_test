@@ -31,7 +31,7 @@ def clean_composition_text(value: str | None) -> str:
         return ""
 
     cleaned = value.replace("\r", " ").replace("\n", " ")
-    cleaned = cleaned.replace("•", ",").replace("|", " ")
+    cleaned = cleaned.replace("•", ",").replace("|", ",")
     cleaned = cleaned.replace("Е ", "E ")
     cleaned = LEADING_LABEL_RE.sub("", cleaned)
 

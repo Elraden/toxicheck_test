@@ -310,6 +310,8 @@ const compositionText = computed(() => {
 const hasCompositionData = computed(() => Boolean(compositionText.value));
 const ocrRecord = computed(() => isRecord(responseRoot.value?.ocr) ? responseRoot.value.ocr : null);
 const ocrHazards = computed(() => getArray(ocrRecord.value, 'flagged_hazards').filter(isRecord));
+const outsideCodes = computed(() => getArray(ocrRecord.value, 'outside_composition_codes')
+  .filter(code => !analysis.value?.matched.some(item => item.code === code)));
 const fallbackRequestId = crypto.randomUUID();
 const correctionRequestId = computed(() => getString(ocrRecord.value, 'request_id') || fallbackRequestId);
 const needsConfirmation = computed(() => !!ocrRecord.value && ocrRecord.value.status !== 'success'
@@ -354,8 +356,22 @@ const ingredientGroups = computed(() => {
   const regular = ingredientItems.value.filter(item => !personalIds.value.has(item.id));
   return [
     { key: 'excluded', title: 'Из ваших исключений', items: excluded },
-    { key: 'regular', title: excluded.length ? 'Остальные ингредиенты' : 'Состав продукта', items: regular }
+    { key: 'regular', title: 'С оценкой', items: regular.filter(i => i.matchedBy && i.matchedBy !== 'similarity' && i.risk !== 'unknown') },
+    { key: 'unrated', title: 'Без оценки', items: regular.filter(i => i.matchedBy && i.matchedBy !== 'similarity' && i.risk === 'unknown') },
+    { key: 'possible', title: 'Возможные совпадения', items: regular.filter(i => i.matchedBy === 'similarity') },
+    { key: 'unknown', title: 'Не удалось определить', items: regular.filter(i => !i.matchedBy) }
   ].filter(group => group.items.length);
+});
+const possibleCount = computed(() => analysis.value?.matched.filter(i => i.matched_by === 'similarity').length ?? 0);
+const mentions = computed(() => {
+  const names = new Map<string, Set<string>>();
+  for (const fragment of analysis.value?.fragments ?? []) {
+    if (!fragment.ingredient_id) continue;
+    const values = names.get(fragment.ingredient_id) ?? new Set<string>();
+    values.add(fragment.raw_text);
+    names.set(fragment.ingredient_id, values);
+  }
+  return names;
 });
 const resultTitle = computed(() => analysis.value?.verdict.title || '');
 const resultDescription = computed(() => personalIds.value.size ? 'Найдены ингредиенты из ваших исключений' : analysis.value?.verdict.description || '');
@@ -552,6 +568,10 @@ onBeforeUnmount(() => {
           <img :src="scannerStore.capturedImage" alt="Сфотографированный состав">
         </details>
         <p v-if="needsConfirmation" class="result-state">Состав распознан неуверенно. Оценка пока недоступна.</p>
+        <p v-if="outsideCodes.length" class="scan-coverage">
+          За пределами состава замечены коды {{ outsideCodes.join(', ') }}.
+          Проверьте их на этикетке. В оценку состава они не включены.
+        </p>
 
         <section v-if="ocrHazards.length" class="risk-card risk-card--warning" role="alert">
           <h2>Проверьте E-коды на этикетке</h2>
@@ -596,6 +616,14 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-if="!isProductMissing && hasCompositionData">
+        <section v-if="analysis && ocrRecord" class="scan-coverage" aria-label="Полнота распознавания">
+          <strong>Ингредиентов в результате — {{ analysis.matched.length }}</strong>
+          <span v-if="possibleCount">Возможных совпадений — {{ possibleCount }}</span>
+          <a v-if="analysis.unmatched.length" href="#corrections-title">
+            Фрагментов для уточнения — {{ analysis.unmatched.length }}
+          </a>
+          <span>Сверьте состав с этикеткой. При распознавании часть текста могла быть пропущена.</span>
+        </section>
         <details v-for="group in ingredientGroups" :key="group.key" open class="composition" :class="`composition--${group.key}`">
           <summary class="composition__title">{{ group.title }} ({{ group.items.length }})</summary>
 
@@ -621,6 +649,9 @@ onBeforeUnmount(() => {
 
 
               <p v-if="item.matchedBy === 'similarity'" class="ingredient-evidence">Возможное совпадение для «{{item.rawText}}». Сверьте с этикеткой.</p>
+              <p v-else-if="(mentions.get(item.id)?.size ?? 0) > 1" class="ingredient-evidence">
+                На этикетке — {{ [...(mentions.get(item.id) ?? [])].join(', ') }}
+              </p>
               <details v-if="item.rules.length" class="ingredient-evidence">
                 <summary>Правила и источники ({{ item.rules.length }})</summary>
                 <p v-if="item.matchedBy === 'similarity'">Приблизительное совпадение: {{ item.rawText }}</p>
@@ -652,6 +683,7 @@ onBeforeUnmount(() => {
         </p>
         <IngredientCorrections v-if="ocrRecord && !analysisLoading && (analysis || needsConfirmation || !hasCompositionData)"
           :request-id="correctionRequestId" :composition="correctionText" :tokens="correctionTokens"
+          :fragments="analysis?.fragments"
           :unmatched="analysis?.unmatched ?? []" :uncertain="needsConfirmation || !hasCompositionData"
           @corrected="acceptCorrections" />
         <p v-if="correctionsSaved" class="correction-saved" role="status">Исправления сохранены: {{ correctionsSaved }}</p>
@@ -905,6 +937,20 @@ onBeforeUnmount(() => {
   stroke-width: 2.2;
 }
 
+.scan-coverage {
+  display: grid;
+  gap: 5px;
+  padding: 14px;
+  border: 1px solid #d5e5dd;
+  border-radius: 14px;
+  background: #fff;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #46534e;
+}
+.scan-coverage strong { color: #17201d; font-size: 15px; }
+.scan-coverage a { color: #86510b; font-weight: 600; }
+.composition--possible > summary { color: #86510b; }
 .composition {
   display: flex;
   flex-direction: column;

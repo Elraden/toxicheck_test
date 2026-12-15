@@ -16487,6 +16487,39 @@
       "description": "Кальциевая соль бромноватой кислоты, известная как хлебопекарный улучшитель.",
       "full_description": "Бромат кальция — неорганическое соединение с формулой Ca(BrO3)2, состоящее из ионов кальция и бромат-ионов. Его технологическое назначение связано с улучшением хлебопекарных свойств муки. По составу он отличается от бромата калия E924a и от бромида кальция; эти названия не являются взаимозаменяемыми.",
       "is_active": true
+    },
+    {
+      "id": "c2f9f9e2-9ed6-5b8c-affa-68abf578533f",
+      "kind": "ingredient",
+      "e_code": null,
+      "canonical_name_ru": "Химозин",
+      "canonical_name_en": "chymosin",
+      "category": null,
+      "description": null,
+      "full_description": null,
+      "is_active": true
+    },
+    {
+      "id": "bbdae123-6839-5eb5-af47-12adc87583f3",
+      "kind": "ingredient",
+      "e_code": null,
+      "canonical_name_ru": "Пепсин",
+      "canonical_name_en": "pepsin",
+      "category": null,
+      "description": null,
+      "full_description": null,
+      "is_active": true
+    },
+    {
+      "id": "f9ad7d4c-1b00-50d6-b4b6-a3e68421a883",
+      "kind": "ingredient",
+      "e_code": null,
+      "canonical_name_ru": "Бактериальная закваска",
+      "canonical_name_en": "bacterial starter culture",
+      "category": null,
+      "description": null,
+      "full_description": null,
+      "is_active": true
     }
   ],
   "ingredient_aliases": [
@@ -69948,6 +69981,105 @@
       "normalized_alias": "бромат кальция",
       "language": "ru",
       "source": null,
+      "confidence": 1
+    },
+    {
+      "id": "4720f557-739e-559b-ad92-8039e723b674",
+      "ingredient_id": "7a55a92e-eebc-5581-8fe5-dc41091e1d5d",
+      "alias": "хлорид натрия",
+      "normalized_alias": "хлорид натрия",
+      "language": "ru",
+      "source": "label_vocabulary",
+      "confidence": 1
+    },
+    {
+      "id": "5a25ffe1-3188-5665-bcdf-aaa14e922234",
+      "ingredient_id": "7a55a92e-eebc-5581-8fe5-dc41091e1d5d",
+      "alias": "натрия хлорид",
+      "normalized_alias": "натрия хлорид",
+      "language": "ru",
+      "source": "label_vocabulary",
+      "confidence": 1
+    },
+    {
+      "id": "a2a35a6e-1ef1-5a5e-b4c0-e2c0788659e1",
+      "ingredient_id": "7a55a92e-eebc-5581-8fe5-dc41091e1d5d",
+      "alias": "хлористый натрий",
+      "normalized_alias": "хлористый натрий",
+      "language": "ru",
+      "source": "label_vocabulary",
+      "confidence": 1
+    },
+    {
+      "id": "8bb7964f-a87f-51a9-b5ab-f7976a97c024",
+      "ingredient_id": "7a55a92e-eebc-5581-8fe5-dc41091e1d5d",
+      "alias": "sodium chloride",
+      "normalized_alias": "sodium chloride",
+      "language": "en",
+      "source": "label_vocabulary",
+      "confidence": 1
+    },
+    {
+      "id": "29d807af-20e4-52ac-8bb1-60945718ecdf",
+      "ingredient_id": "c2f9f9e2-9ed6-5b8c-affa-68abf578533f",
+      "alias": "Химозин",
+      "normalized_alias": "химозин",
+      "language": "ru",
+      "source": "label_vocabulary",
+      "confidence": 1
+    },
+    {
+      "id": "8897510f-7238-5657-b2a1-479ac4998c86",
+      "ingredient_id": "c2f9f9e2-9ed6-5b8c-affa-68abf578533f",
+      "alias": "chymosin",
+      "normalized_alias": "chymosin",
+      "language": "en",
+      "source": "label_vocabulary",
+      "confidence": 1
+    },
+    {
+      "id": "29d86dcf-9c7f-5488-828e-e9e01c0435a3",
+      "ingredient_id": "bbdae123-6839-5eb5-af47-12adc87583f3",
+      "alias": "Пепсин",
+      "normalized_alias": "пепсин",
+      "language": "ru",
+      "source": "label_vocabulary",
+      "confidence": 1
+    },
+    {
+      "id": "7997c55f-c826-5ec1-a3aa-0e02f54c78f1",
+      "ingredient_id": "bbdae123-6839-5eb5-af47-12adc87583f3",
+      "alias": "pepsin",
+      "normalized_alias": "pepsin",
+      "language": "en",
+      "source": "label_vocabulary",
+      "confidence": 1
+    },
+    {
+      "id": "d802c6c9-91bd-510b-88e2-c80e674117e7",
+      "ingredient_id": "f9ad7d4c-1b00-50d6-b4b6-a3e68421a883",
+      "alias": "Бактериальная закваска",
+      "normalized_alias": "бактериальная закваска",
+      "language": "ru",
+      "source": "label_vocabulary",
+      "confidence": 1
+    },
+    {
+      "id": "b91b3f9e-0e7f-5f0d-85fd-d9cf6e2c3175",
+      "ingredient_id": "f9ad7d4c-1b00-50d6-b4b6-a3e68421a883",
+      "alias": "bacterial starter culture",
+      "normalized_alias": "bacterial starter culture",
+      "language": "en",
+      "source": "label_vocabulary",
+      "confidence": 1
+    },
+    {
+      "id": "3fa63bc4-d8a3-5451-9e10-4b858a690a35",
+      "ingredient_id": "f9ad7d4c-1b00-50d6-b4b6-a3e68421a883",
+      "alias": "бактериальная закваска мезофильных молочнокислых микроорганизмов",
+      "normalized_alias": "бактериальная закваска мезофильных молочнокислых микроорганизмов",
+      "language": "ru",
+      "source": "label_vocabulary",
       "confidence": 1
     }
   ],

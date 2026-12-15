@@ -229,8 +229,10 @@ def main():
         report_temp = args.off_report.with_suffix(args.off_report.suffix + ".tmp")
         report_temp.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         report_temp.replace(args.off_report)
-    from app.db.catalog_supplements import supplement_catalog
+    from app.db.catalog_supplements import supplement_catalog, supplement_ingredient_names
     bundle = supplement_catalog(bundle)
+    if not args.without_off:
+        bundle = supplement_ingredient_names(bundle)
     validate_catalog(bundle)
     temp = args.output.with_suffix(args.output.suffix + ".tmp")
     temp.write_text(json.dumps(bundle, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

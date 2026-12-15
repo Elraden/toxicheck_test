@@ -77,7 +77,8 @@ class MatchingTests(unittest.TestCase):
                   "e924a": dict(code="E924a", name="Бромат калия",
                     ingredient_id=str(uuid4()), citations=["Пункт 2"])}
         known = {"e211", "e216", "e924a"}
-        for raw in ("E211", "без E216", "не содержит E216", "E216(ixyz)", "E216123"):
+        for raw in ("E211", "без E216", "не содержит E216", "не содержит (E211, E216)",
+                    "E216(ixyz)", "E216123"):
             self.assertEqual(find_hazards(raw, banned, known, .9), [], raw)
         for raw, code in (("E?216", "E216"), ("E9Э24a", "E924a")):
             found = find_hazards(raw, banned, known, .9)

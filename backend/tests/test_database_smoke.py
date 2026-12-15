@@ -50,7 +50,9 @@ class DatabaseSmokeTests(unittest.TestCase):
             response = client.post("/api/analysis", json={"ingredientsText": "E102, E123, E330, вода, фруктоза, неизвестный_ингредиент_xyz"})
             self.assertEqual(response.status_code, 200, response.text[:500])
             result = response.json()
-            self.assertEqual(result["verdict"]["level"], "attention")
+            dye = next(item for item in result["matched"] if item["code"] == "E123")
+            self.assertEqual(dye["severity"], "forbidden")
+            self.assertEqual(result["verdict"]["level"], "dangerous")
             self.assertIn("неизвестный_ингредиент_xyz", result["unmatched"])
             self.assertEqual({item["code"] for item in result["matched"]}, {"E102", "E123", "E330", None})
             self.assertTrue(all(rule["citation"] and rule["source_url"]

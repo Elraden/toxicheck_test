@@ -5,16 +5,15 @@ import re
 from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 from sqlalchemy import text
 from app.db.session import AnnotationSessionLocal
-from app.schemas.ingredients import MatchedIngredientOut
 from app.schemas.ocr import HazardFlag
+from app.services.ingredient_fragments import CHEMICAL
 from app.services.ingredient_resolver import IngredientResolver
-from app.services.normalization import normalize_text, normalize_e_code
+from app.services.normalization import CODE_LIKE, NEGATION, negated_lists, normalize_text, normalize_e_code
 from app.services.ocr_matching import match_score, is_uncertain, MATCH_THRESHOLD, levenshtein_distance
 
 log = logging.getLogger(__name__)
-# Numeric identifiers are never fuzzy-matched to another identifier.
-CODE_LIKE = re.compile(r"(?<!\w)[eе]\s*[-?.,:!]?\s*\d", re.I)
-NEGATION = re.compile(r"\b(?:без|не\s+содержит|without|free\s+from)\b", re.I)
+# Require separation between different ingredient IDs, not between their aliases.
+MIN_SCORE_GAP = 0.05
 
 
 def rank_candidates(raw, rows):
@@ -29,7 +28,7 @@ def rank_candidates(raw, rows):
     if not ordered:
         return None, 0.0, False
     score, best = ordered[0]
-    ambiguous = len(ordered)>1 and abs(score-ordered[1][0])<1e-9
+    ambiguous = len(ordered) > 1 and score - ordered[1][0] < MIN_SCORE_GAP
     return best, score, ambiguous
 
 
@@ -50,6 +49,8 @@ class OcrIngredientResolver(IngredientResolver):
                 FROM catalog.ingredient_aliases a
                 JOIN catalog.ingredients i ON i.id=a.ingredient_id
                 WHERE i.is_active AND a.normalized_alias % input.token
+                  AND NOT EXISTS (SELECT 1 FROM catalog.ingredient_alias_review blocked
+                                  WHERE blocked.normalized_alias=input.token)
                   AND NOT EXISTS (SELECT 1 FROM catalog.ingredient_alias_review r
                                   WHERE r.normalized_alias=a.normalized_alias)
                   AND NOT EXISTS (SELECT 1 FROM catalog.ingredient_aliases other
@@ -64,39 +65,40 @@ class OcrIngredientResolver(IngredientResolver):
             grouped.setdefault(row["token"], []).append(dict(row))
         return grouped
 
-    async def resolve(self, ingredients_text):
-        exact = await super().resolve(ingredients_text)
-        # Keep raw tokens and the existing E-code subtype/negation protections.
-        eligible = [raw for raw in exact.unmatched
-                    if 3 <= len(normalize_text(raw)) <= 160
-                    and not CODE_LIKE.search(raw) and not NEGATION.search(raw)][:100]
-        candidates = await self._candidates(sorted({normalize_text(raw) for raw in eligible}))
+    async def _resolve_remaining(self, pieces):
+        self.review_candidates.clear()
+        eligible = {}
+        for part in pieces:
+            token = normalize_text(part.raw)
+            if (part.kind != "unknown" or not 3 <= len(token) <= 80
+                    or not re.fullmatch(r"[a-zа-я]+(?: [a-zа-я]+){0,2}", token)
+                    or CODE_LIKE.search(part.raw) or NEGATION.search(part.raw)
+                    or CHEMICAL.match(token)):
+                continue
+            if len(eligible) < 100 or token in eligible:
+                eligible.setdefault(token, []).append(part)
+        candidates = await self._candidates(sorted(eligible))
+
         def rank_all():
-            return [(raw, *rank_candidates(raw, candidates.get(normalize_text(raw), []))) for raw in eligible]
-        ranked = await asyncio.to_thread(rank_all)
-        accepted = []
-        for raw, best, score, ambiguous in ranked:
+            return [(token, *rank_candidates(token, candidates.get(token, []))) for token in eligible]
+
+        for token, best, score, ambiguous in await asyncio.to_thread(rank_all):
             if best is None:
                 continue
-            accept = score >= MATCH_THRESHOLD and not ambiguous
-            if is_uncertain(score) or ambiguous:
-                self.review_candidates.append(dict(token_raw=raw, candidate_canonical_name=best["name"],
-                    match_score=round(score,4), was_accepted=accept, is_hazard=False))
+            alias = best["normalized_alias"]
+            # Don't consume extra words or turn a damaged name into a numeric alias.
+            compatible = (len(token.split()) == len(alias.split())
+                          and not CODE_LIKE.search(alias) and not CHEMICAL.match(alias)
+                          and all(levenshtein_distance(a, b) <= max(1, len(b) // 4)
+                                  for a, b in zip(token.split(), alias.split())))
+            accept = score >= MATCH_THRESHOLD and compatible and not ambiguous
+            if is_uncertain(score) or ambiguous or (score >= MATCH_THRESHOLD and not compatible):
+                self.review_candidates.append(dict(
+                    token_raw=eligible[token][0].raw, candidate_canonical_name=best["name"],
+                    match_score=round(score, 4), was_accepted=accept, is_hazard=False))
             if accept:
-                accepted.append((raw, best, score))
-        rules = await self._load_rules(sorted({row["ingredient_id"] for _, row, _ in accepted}))
-        seen = {item.ingredient_id for item in exact.matched}
-        for raw, row, score in accepted:
-            identifier = row["ingredient_id"]
-            exact.unmatched.remove(raw)
-            if identifier in seen:
-                continue
-            seen.add(identifier)
-            assessed = self.assess_rules(rules.get(identifier, []), "similarity")
-            exact.matched.append(MatchedIngredientOut(ingredient_id=identifier, name=row["name"],
-                code=row["code"], raw_text=raw, matched_by="similarity", match_score=round(score,4),
-                severity=self.highest_severity(assessed), rules=assessed))
-        return exact
+                for part in eligible[token]:
+                    part.assign(dict(best, matched_by="similarity", match_score=round(score, 4)), "possible")
 
 
 # The ML prototype's noisy-code detector, with explicit uncertainty and no static blacklist.
@@ -106,6 +108,13 @@ NOISY_CODE = re.compile(r"(?<!\w)[eе][\s\-.,:;?!'\"«»]{0,2}"
 
 def find_hazards(raw, banned, known_codes, confidence):
     found = {}
+    if NEGATION.search(raw):
+        visible = []
+        cursor = 0
+        for start, end in negated_lists(raw):
+            visible.append(raw[cursor:start])
+            cursor = end
+        raw = ",".join([*visible, raw[cursor:]])
     for match in NOISY_CODE.finditer(raw):
         prefix = re.split(r"[,;.\n]", raw[max(0,match.start()-60):match.start()])[-1]
         if NEGATION.search(prefix):

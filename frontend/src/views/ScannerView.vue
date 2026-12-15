@@ -22,6 +22,7 @@ import { useCameraScanner } from '@/composables/useCameraScanner';
 import { useScannerStore } from '@/stores/scanner';
 
 import { getProductByBarcode } from '@/services/openFoodFacts';
+import { loadPersonalPreferences, personalExclusions } from '@/services/personalExclusions';
 import {
   scanCompositionImage,
   type CompositionScanResponse
@@ -233,6 +234,7 @@ function createCompositionProduct(
       request_id: requestId,
       tokens: result.tokens ?? [],
       flagged_hazards: result.flaggedHazards ?? [],
+      outside_composition_codes: result.outsideCompositionCodes ?? [],
       engine_version: result.engineVersion,
       queued_for_review: result.queuedForReview ?? 0,
       review_queue_status: result.reviewQueueStatus,
@@ -300,16 +302,10 @@ async function submitCompositionImage(
 
   scannerStore.ocrTiming = null;
   const startedAt = performance.now();
-  const result =
-    await scanCompositionImage(
-      image,
-      captureSource
-    );
-
-  console.info(
-    'OCR composition scan result',
-    result
-  );
+  // The result screen retries profile loading and reports errors if it is still offline.
+  await loadPersonalPreferences().catch(() => undefined);
+  if (session !== scanSession) return;
+  const result = await scanCompositionImage(image, captureSource, personalExclusions.value);
 
   if (session !== scanSession) {
     return;

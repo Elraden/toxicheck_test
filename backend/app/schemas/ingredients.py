@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -34,11 +34,22 @@ class MatchedIngredientOut(BaseModel):
     rules: list[IngredientRuleOut] = Field(default_factory=list)
 
 
+class IngredientFragment(BaseModel):
+    """Half-open Unicode code point offsets in tokens[token_index]."""
+    token_index: int
+    start: int
+    end: int
+    raw_text: str
+    kind: Literal["exact", "possible", "unknown", "conflict", "negated", "context"]
+    ingredient_id: str | None = None
+
+
 class ResolveIngredientsResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     matched: list[MatchedIngredientOut]
     unmatched: list[str]
+    fragments: list[IngredientFragment] = Field(default_factory=list)
 
 
 class IngredientSummary(BaseModel):

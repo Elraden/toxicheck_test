@@ -48,4 +48,5 @@ class AnalysisService:
             matched=resolved.matched,
             unmatched=resolved.unmatched,
             tokens=split_ingredients_text(ingredients_text),
+            fragments=resolved.fragments,
         )

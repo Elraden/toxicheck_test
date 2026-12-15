@@ -156,9 +156,16 @@ def _normalize_homoglyphs(text: str) -> str:
     return text.translate(_HOMOGLYPH_TABLE)
 
 
+# An additive description inside a compound ingredient is not an allergen heading.
+_ADDITIVE_DETAIL = re.compile(
+    r"^\s*[:–—-]?\s*(?:антисл[её]живающ\w*|агент\b|стабилизатор\w*|"
+    r"красител\w*|консервант\w*|эмульгатор\w*|уплотнител\w*|"
+    r"пищев\w+\s+добав\w*|[eе][\s-]?\d{3,4})", re.I
+)
+
+
 def _find_fuzzy_match(text: str, candidates: list, search_from: int = 0):
     normalized = _normalize_homoglyphs(text).lower()
-    best_match = None
     for m in re.finditer(r"[а-яё]+", normalized):
         if m.start() < search_from:
             continue
@@ -167,10 +174,22 @@ def _find_fuzzy_match(text: str, candidates: list, search_from: int = 0):
             max_dist = 1 if len(candidate) <= 5 else 2 if len(candidate) <= 7 else 3
             if abs(len(word) - len(candidate)) > max_dist:
                 continue
-            if Levenshtein.distance(word, candidate) <= max_dist:
-                if best_match is None or m.start() < best_match[0]:
-                    best_match = (m.start(), m.end())
-    return best_match
+            if Levenshtein.distance(word, candidate) > max_dist:
+                continue
+            if candidate in COMPOSITION_START_CANDIDATES:
+                # Fuzzy headings in the middle of prose need an explicit delimiter.
+                if (m.start() and word != candidate and
+                        not re.match(r"\s*[:–—-]", normalized[m.end():m.end()+8])):
+                    continue
+            if candidate in ("содержит", "содержать"):
+                before = normalized[max(search_from, m.start()-48):m.start()]
+                if re.search(r"\bне\s*$", before):
+                    continue  # Keep the negation with its object.
+                if (before.rstrip().endswith("(")
+                        or _ADDITIVE_DETAIL.match(normalized[m.end():m.end()+80])):
+                    continue
+            return m.start(), m.end()
+    return None
 
 
 def find_section_start(text: str, candidates: list, search_from: int = 0):

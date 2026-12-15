@@ -1,7 +1,7 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.ingredients import MatchedIngredientOut
+from app.schemas.ingredients import IngredientFragment, MatchedIngredientOut
 
 
 class ProductContext(BaseModel):
@@ -52,4 +52,5 @@ class AnalyzeIngredientsResponse(BaseModel):
     matched: list[MatchedIngredientOut]
     unmatched: list[str]
     tokens: list[str] = Field(default_factory=list)
+    fragments: list[IngredientFragment] = Field(default_factory=list)
 

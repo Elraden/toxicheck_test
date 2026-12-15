@@ -14,6 +14,45 @@ def stable_id(kind, key):
     return str(uuid5(NAMESPACE_URL, f"toxicheck/catalog/supplement/v1/{kind}/{key}"))
 
 
+def supplement_ingredient_names(original):
+    """Non-regulatory label vocabulary. Never transfer rules or overwrite editorial aliases."""
+    bundle = deepcopy(original)
+    review = {r["normalized_alias"] for r in bundle["ingredient_alias_review"]}
+    owners = {r["normalized_alias"]: r["ingredient_id"] for r in bundle["ingredient_aliases"]}
+    for name, english, aliases in (
+        ("соль", "salt", ("хлорид натрия", "натрия хлорид", "хлористый натрий", "sodium chloride")),
+        ("Химозин", "chymosin", ()),
+        ("Пепсин", "pepsin", ()),
+        ("Бактериальная закваска", "bacterial starter culture",
+         ("бактериальная закваска мезофильных молочнокислых микроорганизмов",)),
+    ):
+        existing = [i for i in bundle["ingredients"]
+                    if normalize_text(i["canonical_name_ru"]) == normalize_text(name)]
+        if not existing and name == "соль":
+            continue  # The existing food identity must be present to extend it.
+        if len(existing) > 1 or (existing and (existing[0]["e_code"] or not existing[0]["is_active"])):
+            raise ValueError(f"Cannot safely extend ingredient: {name}")
+        if existing:
+            row = existing[0]
+        else:
+            row = dict(id=stable_id("food", english), kind="ingredient", e_code=None,
+                       canonical_name_ru=name, canonical_name_en=english, category=None,
+                       description=None, full_description=None, is_active=True)
+            bundle["ingredients"].append(row)
+        for alias in (name, english, *aliases):
+            key = normalize_text(alias)
+            if key in review or owners.get(key, row["id"]) != row["id"]:
+                raise ValueError(f"Conflicting catalog alias: {alias}")
+            if key not in owners:
+                owners[key] = row["id"]
+                bundle["ingredient_aliases"].append(dict(
+                    id=stable_id("alias", f"{row['id']}/{key}"), ingredient_id=row["id"],
+                    alias=alias, normalized_alias=key, language="en" if alias.isascii() else "ru",
+                    source="label_vocabulary", confidence=1,
+                ))
+    return bundle
+
+
 def ensure_row(rows, candidate, keys):
     matches = [row for row in rows if all(row[key] == candidate[key] for key in keys)]
     if len(matches) > 1:

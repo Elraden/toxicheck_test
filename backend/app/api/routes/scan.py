@@ -16,7 +16,7 @@ from app.services.analysis_service import AnalysisService
 from app.services.ocr_service import OcrService
 from app.services.ocr_catalog import process_ocr_result
 from app.services.scan_service import ScanService
-from app.services.normalization import split_ingredients_text
+from app.services.normalization import outside_composition_codes, split_ingredients_text
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -69,6 +69,7 @@ async def scan_composition(
         analysis=analysis,
         requestId=result.request_id, engineVersion=result.engine_version,
         flaggedHazards=result.flagged_hazards, queuedForReview=result.queued_for_review,
+        outsideCompositionCodes=outside_composition_codes(result.raw_text or "", result.composition_text or ""),
         reviewQueueStatus=result.review_queue_status,
         tokens=split_ingredients_text(result.composition_text or result.raw_text or ""),
     )
