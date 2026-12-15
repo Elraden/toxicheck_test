@@ -40,6 +40,7 @@ class StageInput(Payload):
 
 
 RESEARCH_PHOTO_MAX_BYTES = 32 * 1024 * 1024
+RESEARCH_OCR_MAX_BYTES = 12 * 1024 * 1024
 
 
 class PhotoInput(Payload):
@@ -51,6 +52,10 @@ class AttemptInput(Payload):
     id: UUID
     photo_id: UUID
     capture_source: Literal['browser_camera', 'native_camera', 'file'] = 'file'
+    # New clients send exactly the same Canvas-prepared JPEG as the ordinary scanner.
+    # Older clients remain compatible with server-side preparation.
+    prepared_image_base64: str | None = Field(default=None, min_length=1, max_length=4 * ((RESEARCH_OCR_MAX_BYTES + 2) // 3) + 128)
+    rotation_quarter_turns: int = Field(default=0, ge=0, le=3)
 
 
 class DisplayInput(Payload):

@@ -310,13 +310,13 @@ test('research rotates the actual OCR input, permits replacement and displays E2
  const run={id:'photo-run',participant_id:participant,participant_number:127,enrollment_id:enrollment,
   stage:'app_active',scenario:'comparison',revision:2,barcode_required:true,app_started_at:new Date().toISOString(),
   exclusions:[{e_code:'E216'}],attempts:[],photos:[],barcode_attempts:[],manual_answers:{}};
- const submitted=[];
+ const submitted=[], attempts=[];
  await page.route('**/api/**',async route=>{
   const path=new URL(route.request().url()).pathname;
   if(path==='/api/auth/session')return route.fulfill({json:session});
   if(path==='/api/research/runs/photo-run')return route.fulfill({json:run});
   if(path.endsWith('/photos')){const body=route.request().postDataJSON();submitted.push(body);return route.fulfill({json:{id:body.id}});}
-  if(path.endsWith('/attempts')){const body=route.request().postDataJSON();return route.fulfill({json:{id:body.id,status:'success',displayed_at:null,app_e2e_ms:null,result:{raw_ingredient_text:'E216',matched_restrictions:[],analysis:{verdict:{title:'Готово',description:'Результат'},matched:[],unmatched:[]}}}});}
+  if(path.endsWith('/attempts')){const body=route.request().postDataJSON();attempts.push(body);return route.fulfill({json:{id:body.id,status:'success',displayed_at:null,app_e2e_ms:null,result:{raw_ingredient_text:'E216',matched_restrictions:[],analysis:{verdict:{title:'Готово',description:'Результат'},matched:[],unmatched:[]}}}});}
   if(path.endsWith('/displayed'))return route.fulfill({json:{saved:true}});
   return route.fulfill({json:[]});
  });
@@ -326,9 +326,14 @@ test('research rotates the actual OCR input, permits replacement and displays E2
  await input.setInputFiles({name:'label.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
  await page.getByRole('button',{name:'Повернуть вправо'}).click();
  await expect.poll(()=>page.locator('img.research-photo').evaluate(i=>[i.naturalWidth,i.naturalHeight])).toEqual([40,80]);
+ const preview=await page.locator('img.research-photo').getAttribute('src');
  await page.getByRole('button',{name:'Распознать состав'}).click();
  await expect(page.getByText(/App E2E: \d/)).toBeVisible();
- expect(submitted[0].image_base64).toMatch(/^data:image\/jpeg;base64,/);
+ expect(submitted[0].image_base64).toBe('data:image/png;base64,'+png);
+ expect(attempts[0].prepared_image_base64).toBe(preview);
+ expect(attempts[0].prepared_image_base64).toMatch(/^data:image\/jpeg;base64,/);
+ expect(attempts[0].rotation_quarter_turns).toBe(1);
+ expect(attempts[0].photo_id).toBe(submitted[0].id);
  await page.getByRole('button',{name:'Заменить фото'}).waitFor({state:'visible'});
  await expect(page.getByRole('button',{name:'Заменить фото'})).toBeEnabled();
  await input.setInputFiles({name:'label.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});

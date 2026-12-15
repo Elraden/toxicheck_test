@@ -1,5 +1,6 @@
 """Opt-in integration test on a NEW disposable localhost database. Never uses .env URLs."""
 import base64
+import hashlib
 import json
 import os
 import secrets
@@ -131,7 +132,12 @@ class ResearchDatabaseTests(unittest.IsolatedAsyncioTestCase):
                     photo_url = prefix + '/photos/' + photo_payload['id']
                     self.assertEqual((await other.get(photo_url)).status_code, 404)
                     self.assertEqual((await client.get(photo_url)).content, image.getvalue())
-                    attempt_payload = {'id': str(uuid4()), 'photo_id': photo_payload['id'], 'capture_source': 'file'}
+                    prepared = BytesIO()
+                    Image.new('RGB', (60, 100), 'white').save(prepared, 'JPEG', quality=92)
+                    prepared_bytes = prepared.getvalue()
+                    prepared_b64 = base64.b64encode(prepared_bytes).decode()
+                    attempt_payload = {'id': str(uuid4()), 'photo_id': photo_payload['id'], 'capture_source': 'file',
+                                       'prepared_image_base64': 'data:image/jpeg;base64,' + prepared_b64, 'rotation_quarter_turns': 1}
                     with patch('app.api.routes.research.OcrService.recognize_image', new_callable=AsyncMock,
                                return_value=OcrResult(status='success', rawText='Состав: E202, вода', compositionText='E202, вода', processingTimeMs=10)) as ocr:
                         response = await client.post(prefix + '/attempts', headers=headers, json=attempt_payload)
@@ -140,6 +146,12 @@ class ResearchDatabaseTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(attempt['status'], 'success', attempt)
                         self.assertEqual(attempt['result']['matched_restrictions'], ['E202'])
                         self.assertTrue(attempt['catalog_version'].startswith('sha256:'))
+                        self.assertTrue(attempt['pipeline_version'].endswith('+canvas-v1'))
+                        self.assertEqual(attempt['result']['image_preparation'], 'canvas-v1')
+                        self.assertEqual(attempt['result']['ocr_input_sha256'], hashlib.sha256(prepared_bytes).hexdigest())
+                        self.assertEqual(attempt['result']['rotation_quarter_turns'], 1)
+                        ocr.assert_awaited_once_with(prepared_b64, source='file')
+                        self.assertEqual((await client.get(photo_url)).content, image.getvalue())
                         again = await client.post(prefix + '/attempts', headers=headers, json=attempt_payload)
                         self.assertEqual(again.json()['result'], attempt['result']); ocr.assert_awaited_once()
                     self.assertEqual((await other.post(prefix + '/attempts', headers=other_headers, json=attempt_payload)).status_code, 404)

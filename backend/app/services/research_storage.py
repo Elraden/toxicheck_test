@@ -8,7 +8,7 @@ import warnings
 
 from fastapi import HTTPException
 from app.core.config import settings
-from app.schemas.research import RESEARCH_PHOTO_MAX_BYTES
+from app.schemas.research import RESEARCH_PHOTO_MAX_BYTES, RESEARCH_OCR_MAX_BYTES
 
 
 def decode_photo(value: str) -> tuple[bytes, str]:
@@ -27,6 +27,24 @@ def decode_photo(value: str) -> tuple[bytes, str]:
         return raw, mime
     except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise HTTPException(422, 'Нужно фото JPEG, PNG или WebP до 32 МБ и 40 мегапикселей.') from None
+
+
+def decode_prepared_photo(value: str) -> bytes:
+    """Validate the Canvas JPEG without resizing, rotating or encoding it again."""
+    from PIL import Image, UnidentifiedImageError
+    try:
+        raw = base64.b64decode(value.split(',', 1)[-1], validate=True)
+        if not raw or len(raw) > RESEARCH_OCR_MAX_BYTES:
+            raise ValueError()
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', Image.DecompressionBombWarning)
+            with Image.open(BytesIO(raw)) as im:
+                if im.format != 'JPEG' or max(im.size) > 3000 or im.width < 1 or im.height < 1:
+                    raise ValueError()
+                im.verify()
+        return raw
+    except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+        raise HTTPException(422, 'Подготовленное фото должно быть JPEG до 12 МБ и 3000 пикселей по длинной стороне.') from None
 
 
 def photo_path(key: str) -> Path:
