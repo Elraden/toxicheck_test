@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hashlib
 import time
 from uuid import UUID
@@ -16,7 +17,7 @@ from app.schemas.analysis import AnalysisPreferences
 from app.schemas.research import RunInput, StageInput, PhotoInput, AttemptInput, DisplayInput
 from app.services.identity import Principal
 from app.services.research_service import ResearchService, encoded, catalog_fingerprint
-from app.services.research_storage import decode_photo, photo_path, store_photo, prepared_image
+from app.services.research_storage import decode_photo, decode_prepared_photo, photo_path, store_photo, prepared_image
 from app.services.ocr_service import OcrService
 from app.services.ocr_catalog import process_ocr_result
 from app.schemas.ocr import OCR_VERSION
@@ -109,6 +110,7 @@ async def view_photo(run_id: UUID, photo_id: UUID, user: Principal = Depends(gue
 async def analyze_photo(run_id: UUID, payload: AttemptInput, user: Principal = Depends(guest_write), db: AsyncSession = Depends(get_annotation_session)):
     await throttle('research-ocr:' + str(user.user.id), 20, 3600)
     started = time.perf_counter()
+    client_prepared = None
     async with db.begin():
         run = await ResearchService(db).owned(run_id, user.user.id, lock=True)
         previous = (await db.execute(text('SELECT * FROM research.attempts WHERE id=:id'), dict(id=payload.id))).mappings().first()
@@ -125,19 +127,31 @@ async def analyze_photo(run_id: UUID, payload: AttemptInput, user: Principal = D
             raise HTTPException(409, 'Предыдущая попытка ещё выполняется. Дождитесь её или отметьте как прерванную.')
         if await db.scalar(text('SELECT count(*) FROM research.attempts WHERE run_id=:id'), dict(id=run_id)) >= 20:
             raise HTTPException(422, 'Достигнут лимит попыток для проверки.')
+        if payload.prepared_image_base64 is not None:
+            client_prepared = await run_in_threadpool(decode_prepared_photo, payload.prepared_image_base64)
+        pipeline_version = OCR_VERSION + '+canvas-v1' if client_prepared is not None else OCR_VERSION
         retry=await db.scalar(text('SELECT id FROM research.attempts WHERE run_id=:id ORDER BY started_at DESC,id DESC LIMIT 1'),dict(id=run_id))
         await db.execute(text('''INSERT INTO research.attempts(id,run_id,photo_id,status,app_version,pipeline_version,catalog_version,capture_source,retry_of_run_id)
             VALUES(:id,:run,:photo,'processing',:app,:pipeline,'pending',:source,:retry)'''),
             dict(id=payload.id, run=run_id, photo=payload.photo_id, app=settings.research_app_version,
-                 pipeline=OCR_VERSION, source=payload.capture_source,retry=retry))
+                 pipeline=pipeline_version, source=payload.capture_source,retry=retry))
     # The attempt is committed before the expensive operation. A process crash leaves a recoverable record.
     status, error, result, fingerprint = 'error', None, None, 'unavailable'
     try:
-        image = await run_in_threadpool(prepared_image, photo['storage_key'])
+        if client_prepared is not None:
+            # Base64 encoding does not alter JPEG pixels; do not re-encode via Pillow.
+            image = base64.b64encode(client_prepared).decode('ascii')
+            input_sha256 = hashlib.sha256(client_prepared).hexdigest()
+        else:
+            image = await run_in_threadpool(prepared_image, photo['storage_key'])
+            input_sha256 = hashlib.sha256(base64.b64decode(image)).hexdigest()
         ocr = await asyncio.wait_for(OcrService().recognize_image(image, source=payload.capture_source), timeout=120)
         result = {'raw_ingredient_text': ocr.raw_text, 'ingredients_text': ocr.composition_text,
                   'confidence': ocr.confidence, 'ocr_processing_ms': ocr.processing_time_ms,
-                  'analysis': None, 'app_detected_e_codes': [], 'matched_restrictions': []}
+                  'analysis': None, 'app_detected_e_codes': [], 'matched_restrictions': [],
+                  'image_preparation': 'canvas-v1' if client_prepared is not None else 'pillow-legacy',
+                  'ocr_input_sha256': input_sha256,
+                  'rotation_quarter_turns': payload.rotation_quarter_turns if client_prepared is not None else None}
         status = 'success' if ocr.status == 'success' else 'needs_retake' if ocr.status == 'needs_retake' else 'error'
         error = None if status == 'success' else (ocr.message or 'Состав не распознан')
         if status == 'success' and not (ocr.composition_text or '').strip():

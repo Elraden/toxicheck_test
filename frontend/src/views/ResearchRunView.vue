@@ -139,9 +139,10 @@ async function selectFile(event: Event, captureSource: 'native_camera' | 'file')
   preparingPhoto.value = true; error.value = '';
   try {
     const image = await fileData(file);
+    const prepared = await prepareLabelImage(image, 0);
     if (version !== photoVersion) return;
     originalPhoto = image; rotation = 0;
-    photo.value = image; selectedFile.value = file.name; source.value = captureSource;
+    photo.value = prepared; selectedFile.value = file.name; source.value = captureSource;
     photoId.value = null; attemptId.value = null; selectedAttempt.value=''; notice.value='';
   } catch (e) { if(version === photoVersion) error.value = e instanceof Error ? e.message : 'Не удалось открыть фото'; }
   finally { if(version === photoVersion) preparingPhoto.value = false; }
@@ -151,7 +152,7 @@ async function rotatePhoto(turns: number) {
   const version = ++photoVersion, nextRotation = rotation + turns;
   preparingPhoto.value = true; error.value = '';
   try {
-    const image = nextRotation % 4 === 0 ? originalPhoto : await prepareLabelImage(originalPhoto, nextRotation);
+    const image = await prepareLabelImage(originalPhoto, nextRotation);
     if (version !== photoVersion) return;
     rotation = nextRotation; photo.value = image;
     photoId.value = null; attemptId.value = null; selectedAttempt.value=''; notice.value='';
@@ -195,9 +196,13 @@ async function analyze() {
     selectedAttempt.value=''; notice.value='';
     const start = performance.now();
     photoId.value ||= crypto.randomUUID();
-    await researchWrite(`/runs/${runId.value}/photos`, { id: photoId.value, image_base64: photo.value });
+    // Preserve the actual source for independent ground truth, including after rotation.
+    await researchWrite(`/runs/${runId.value}/photos`, { id: photoId.value, image_base64: originalPhoto });
     attemptId.value ||= crypto.randomUUID();
-    const result = await researchWrite<Attempt>(`/runs/${runId.value}/attempts`, { id: attemptId.value, photo_id: photoId.value, capture_source: source.value });
+    const result = await researchWrite<Attempt>(`/runs/${runId.value}/attempts`, {
+      id: attemptId.value, photo_id: photoId.value, capture_source: source.value,
+      prepared_image_base64: photo.value, rotation_quarter_turns: ((rotation % 4) + 4) % 4
+    });
     const position = run.value.attempts.findIndex(item => item.id === result.id);
     if (position >= 0) run.value.attempts[position] = result; else run.value.attempts.push(result);
     selectedAttempt.value = result.id;

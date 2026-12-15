@@ -18,7 +18,7 @@ from app.main import create_app
 from app.schemas.research import StageInput, PhotoInput, RESEARCH_PHOTO_MAX_BYTES
 from pydantic import ValidationError
 from app.services.research_service import transition, normalize_codes
-from app.services.research_storage import decode_photo, store_photo, photo_path
+from app.services.research_storage import decode_photo, decode_prepared_photo, store_photo, photo_path
 from app.services.research_export import cell, write_export, protocol_rows
 
 
@@ -118,6 +118,20 @@ class ResearchRulesTests(unittest.TestCase):
             decode_photo(too_large)
         with self.assertRaises(ValidationError):
             PhotoInput(id=uuid4(),image_base64='a'*(4*((RESEARCH_PHOTO_MAX_BYTES+2)//3)+129))
+
+    def test_prepared_photo_validation_preserves_jpeg_bytes(self):
+        image = BytesIO()
+        Image.new('RGB', (100, 60), 'white').save(image, 'JPEG', quality=92)
+        raw = image.getvalue()
+        value = 'data:image/jpeg;base64,' + base64.b64encode(raw).decode()
+        self.assertEqual(decode_prepared_photo(value), raw)
+        for size, fmt in (((3001, 10), 'JPEG'), ((100, 60), 'PNG')):
+            invalid = BytesIO()
+            Image.new('RGB', size, 'white').save(invalid, fmt)
+            with self.assertRaises(HTTPException):
+                decode_prepared_photo(base64.b64encode(invalid.getvalue()).decode())
+        with self.assertRaises(HTTPException):
+            decode_prepared_photo('not base64')
 
     def test_photo_validation_and_immutable_ids(self):
         with self.assertRaises(HTTPException):
