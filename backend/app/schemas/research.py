@@ -14,6 +14,15 @@ class StudyInput(Payload):
     protocol_version: str = Field(default='2', min_length=1, max_length=40)
 
 
+class StudyEdit(Payload):
+    title: str = Field(min_length=1, max_length=200)
+    instruction: str = Field(min_length=1, max_length=10000)
+
+
+class StudyArchive(Payload):
+    confirmation: Literal['АРХИВИРОВАТЬ']
+
+
 class StudyState(Payload):
     is_open: bool
 

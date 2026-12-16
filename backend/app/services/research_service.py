@@ -122,10 +122,11 @@ class ResearchService:
     async def owned(self, run_id, user_id, lock=False):
         row = (await self.db.execute(text('''SELECT r.* FROM research.runs r
             JOIN research.participants p ON p.id=r.participant_id
-            WHERE r.id=:id AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id) AND ((p.user_id=:user AND NOT EXISTS (SELECT 1 FROM research.assignments legacy_check WHERE legacy_check.run_id=r.id)) OR EXISTS (
+            JOIN research.studies s ON s.id=r.study_id
+            WHERE r.id=:id AND s.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id) AND ((p.user_id=:user AND NOT EXISTS (SELECT 1 FROM research.assignments legacy_check WHERE legacy_check.run_id=r.id)) OR EXISTS (
              SELECT 1 FROM research.assignments a JOIN research.invitations i ON i.enrollment_id=a.enrollment_id
              JOIN research.access_grants g ON g.invitation_id=i.id
-             WHERE a.run_id=r.id AND g.user_id=:user AND i.revoked_at IS NULL AND i.expires_at>now()))''' + (' FOR UPDATE OF r' if lock else '')),
+             WHERE a.run_id=r.id AND g.user_id=:user AND i.revoked_at IS NULL AND i.expires_at>now()))''' + (' FOR UPDATE OF r FOR SHARE OF s' if lock else '')),
             dict(id=run_id, user=user_id))).mappings().first()
         if not row:
             raise HTTPException(404, 'Проверка не найдена.')
