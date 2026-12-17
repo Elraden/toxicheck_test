@@ -403,7 +403,11 @@ test('historical comparison reference opens blank personal answers and saves the
   if(path==='/api/admin/research/runs/legacy-run')return route.fulfill({json:run});
   if(path==='/api/admin/research/runs/legacy-run/validation'){
    const body=route.request().postDataJSON();saved.push(body);
-   Object.assign(validation,{revision:2,status:'clarification',ground_truth_e_codes:[],personal_e_answers:body.personal_e_answers,legacy_ground_truth_e_codes:['E202','E999']});
+   if(body.personal_e_answers){
+    Object.assign(validation,{revision:validation.revision+1,status:'clarification',ground_truth_e_codes:[],personal_e_answers:body.personal_e_answers});
+   }else{
+    Object.assign(validation,{revision:validation.revision+1,status:'unreviewed',ground_truth_e_codes:[],legacy_ground_truth_e_codes:body.full_ground_truth_e_codes});
+   }
    return route.fulfill({json:run});
   }
   return route.fulfill({json:[]});
@@ -413,7 +417,14 @@ test('historical comparison reference opens blank personal answers and saves the
  await expect(page.getByText('Есть исторический эталон',{exact:false})).toBeVisible();
  await expect(page.getByRole('radio')).toHaveCount(6);
  await expect(page.locator('input[type=radio]:checked')).toHaveCount(0);
- await expect(page.getByLabel('Все эталонные E-коды через запятую')).toHaveCount(0);
+ const fullList=page.getByLabel('Все эталонные E-коды через запятую (необязательно)');
+ await expect(fullList).toHaveValue('E202, E999');
+ await page.getByRole('button',{name:'Очистить список'}).click();
+ await expect(fullList).toHaveValue('');
+ await page.getByRole('button',{name:'Сохранить список E-кодов'}).click();
+ await expect(page.getByText('Дополнительный список E-кодов сохранён.')).toBeVisible();
+ expect(saved).toEqual([{revision:1,full_ground_truth_e_codes:[]}]);
+ await expect(page.locator('input[type=radio]:checked')).toHaveCount(0);
  const save=page.getByRole('button',{name:'Сохранить эталон'});
  await expect(save).toBeDisabled();
  await page.getByRole('group',{name:'E202',exact:true}).getByRole('radio',{name:'Отсутствует',exact:true}).check();
@@ -422,9 +433,11 @@ test('historical comparison reference opens blank personal answers and saves the
  await expect(save).toBeEnabled();
  await save.click();
  await expect(page.getByText('Эталон сохранён.',{exact:false})).toBeVisible();
- expect(saved).toEqual([{revision:1,verified_label_text:'Старый текст',comment:'',personal_e_answers:{E202:'absent',E211:'unknown'}}]);
+ expect(saved).toEqual([{revision:1,full_ground_truth_e_codes:[]},
+  {revision:2,verified_label_text:'Старый текст',comment:'',personal_e_answers:{E202:'absent',E211:'unknown'}}]);
  await page.getByRole('button',{name:'← К списку проверок'}).click();
  await page.getByRole('button',{name:/Старая этикетка/}).click();
  await expect(page.getByRole('group',{name:'E202',exact:true}).getByRole('radio',{name:'Отсутствует',exact:true})).toBeChecked();
  await expect(page.getByRole('group',{name:'E211',exact:true}).getByRole('radio',{name:'Не удалось определить',exact:true})).toBeChecked();
+ await expect(fullList).toHaveValue('');
 });
