@@ -1,106 +1,128 @@
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { ApiError, request } from './http';
-import { csrfHeaders, ensureGuestSession } from './userSession';
+import { browserSession, csrfHeaders, ensureGuestSession, refreshSession } from './userSession';
 
 export const exclusionsStorageKey = 'toxicheck.personal-exclusions';
-
+const keyFor = (id: string) => `${exclusionsStorageKey}.owner.${encodeURIComponent(id)}`;
 export function readPersonalExclusions(): string[] {
-  try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(exclusionsStorageKey) || '[]');
-    return Array.isArray(value)
-      ? [...new Set(value.filter((id): id is string => typeof id === 'string'))]
-      : [];
-  } catch {
-    return [];
-  }
+  return [...personalExclusions.value];
 }
-
 type ServerPreferences = { excludedIngredientIds: string[]; revision: number; localImported: boolean; unresolvedIds: string[] };
-export const personalExclusions = ref(readPersonalExclusions());
+export const personalExclusions = ref<string[]>([]);
 export const preferencesLoaded = ref(false);
 export const preferencesSaving = ref(false);
 export const preferencesError = ref('');
 export const preferencesNotice = ref('');
 let revision = 0;
 let owner = '';
+let generation = 0;
 let loading: Promise<void> | undefined;
 let writing: Promise<void> | undefined;
 let dirty = false;
-
-function cache(ids: string[]) {
-  try { localStorage.setItem(exclusionsStorageKey, JSON.stringify(ids)); }
+let controller = new AbortController();
+watch(() => browserSession.value?.user?.id ?? '', id => {
+  generation++;
+  controller.abort();
+  controller = new AbortController();
+  owner = id;
+  revision = 0;
+  loading = writing = undefined;
+  dirty = false;
+  personalExclusions.value = [];
+  preferencesLoaded.value = preferencesSaving.value = false;
+  preferencesError.value = preferencesNotice.value = '';
+}, { flush: 'sync', immediate: true });
+function cache(id: string, ids: string[]) {
+  try { localStorage.setItem(keyFor(id), JSON.stringify(ids)); }
   catch { preferencesNotice.value = 'Браузер не разрешил сохранить локальную копию настроек.'; }
 }
 const sameIds = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+const active = (g: number, id: string) => generation === g && owner === id && browserSession.value?.user?.id === id;
 
-export function loadPersonalPreferences(force = false): Promise<void> {
+export async function loadPersonalPreferences(force = false): Promise<void> {
+  const session = await ensureGuestSession();
+  const id = session.user?.id;
+  if (!id || owner !== id) return;
   if (loading) return loading;
-  if (preferencesLoaded.value && !force) return Promise.resolve();
-  if (writing) return writing.then(() => loadPersonalPreferences(force));
-  loading = (async () => {
+  if (preferencesLoaded.value && !force) return;
+  if (writing) { const waitingGeneration = generation; await writing; if (active(waitingGeneration, id)) return loadPersonalPreferences(force); return; }
+  const g = generation;
+  const signal = controller.signal;
+  const task = (async () => {
     preferencesError.value = '';
-    const session = await ensureGuestSession();
-    let data = await request<ServerPreferences>('/preferences/me', { cache: 'no-store' });
+    let data = await request<ServerPreferences>('/preferences/me', { cache: 'no-store', signal });
+    if (!active(g, id)) return;
+    if ((await refreshSession()).user?.id !== id || !active(g, id)) return;
     if (!data.localImported) {
-      const legacy = readPersonalExclusions();
-      if (legacy.length) {
-        try { localStorage.setItem(`${exclusionsStorageKey}.backup`, JSON.stringify(legacy)); } catch { /* The server import still works without local storage. */ }
-      }
+      // Legacy storage has no verified owner. Never read or import it.
       data = await request<ServerPreferences>('/preferences/me/import', {
-        method: 'POST', headers: csrfHeaders(session.csrf), body: JSON.stringify({ excludedIngredientIds: legacy })
+        method: 'POST', headers: csrfHeaders(browserSession.value?.csrf), body: JSON.stringify({ excludedIngredientIds: [] }), signal
       });
-      if (data.unresolvedIds.length) preferencesNotice.value = `Не удалось перенести исключения: ${data.unresolvedIds.length}. Исходный список сохранён в локальной копии, если браузер разрешает хранение.`;
+      if (!active(g, id)) return;
     }
-    owner = session.user!.id;
+    if ((await refreshSession()).user?.id !== id || !active(g, id)) return;
     revision = data.revision;
     personalExclusions.value = data.excludedIngredientIds;
-    cache(data.excludedIngredientIds);
+    cache(id, data.excludedIngredientIds);
     dirty = false;
     preferencesLoaded.value = true;
   })().catch(error => {
+    if (!active(g, id)) return;
     preferencesError.value = error instanceof Error ? error.message : 'Не удалось загрузить профиль';
     throw error;
-  }).finally(() => { loading = undefined; });
-  return loading;
+  });
+  loading = task;
+  try { await task; } finally { if (loading === task) loading = undefined; }
 }
 
 export function savePersonalPreferences(): Promise<void> {
   if (writing) return writing;
-  if (!preferencesLoaded.value) return Promise.resolve();
+  if (!preferencesLoaded.value || !owner) return Promise.resolve();
+  const id = owner, g = generation, signal = controller.signal;
   dirty = true;
-  writing = (async () => {
+  const task = (async () => {
     preferencesSaving.value = true;
     preferencesError.value = '';
     try {
       const session = await ensureGuestSession();
-      if (session.user?.id !== owner) throw new Error('Сессия изменилась. Загрузите сохранённые настройки.');
-      while (dirty) {
+      if (session.user?.id !== id || !active(g, id)) return;
+      while (dirty && active(g, id)) {
+        const currentSession = await refreshSession();
+        if (currentSession.user?.id !== id || !active(g, id)) return;
         dirty = false;
         const ids = [...personalExclusions.value];
         let result: ServerPreferences;
         try {
-          result = await request<ServerPreferences>('/preferences/me', { method: 'PUT', headers: csrfHeaders(session.csrf),
-            body: JSON.stringify({ excludedIngredientIds: ids, revision }) });
+          result = await request<ServerPreferences>('/preferences/me', { method: 'PUT', headers: csrfHeaders(currentSession.csrf),
+            body: JSON.stringify({ excludedIngredientIds: ids, revision }), signal });
         } catch (error) {
+          if (!active(g, id)) return;
           if (!(error instanceof ApiError) || error.status !== 409) throw error;
-          const current = await request<ServerPreferences>('/preferences/me', { cache: 'no-store' });
+          if ((await refreshSession()).user?.id !== id || !active(g, id)) return;
+          const current = await request<ServerPreferences>('/preferences/me', { cache: 'no-store', signal });
+          if (!active(g, id)) return;
           if (!sameIds(current.excludedIngredientIds, ids)) throw error;
           result = current;
         }
+        if (!active(g, id)) return;
+        if ((await refreshSession()).user?.id !== id || !active(g, id)) return;
         revision = result.revision;
       }
     } catch (error) {
+      if (!active(g, id)) return;
       dirty = true;
       preferencesError.value = error instanceof Error ? error.message : 'Не удалось сохранить исключения';
-    } finally { preferencesSaving.value = false; }
-  })().finally(() => { writing = undefined; });
-  return writing;
+    } finally { if (active(g, id)) preferencesSaving.value = false; }
+  })();
+  writing = task;
+  void task.finally(() => { if (writing === task) writing = undefined; });
+  return task;
 }
 
 export function setPersonalExclusions(ids: string[]) {
-  if (!preferencesLoaded.value) return;
+  if (!preferencesLoaded.value || !owner || !active(generation, owner)) return;
   personalExclusions.value = [...new Set(ids)];
-  cache(personalExclusions.value);
+  cache(owner, personalExclusions.value);
   dirty = true;
   void savePersonalPreferences();
 }

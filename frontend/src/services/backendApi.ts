@@ -74,9 +74,9 @@ export async function getSelectedPreferenceIngredients(ids: string[], signal?: A
   const result: PreferenceIngredient[] = [];
   const unique = [...new Set(ids)];
   for (let offset = 0; offset < unique.length; offset += 100) {
-    const params = new URLSearchParams();
-    unique.slice(offset, offset + 100).forEach(id => params.append('ids', id));
-    result.push(...await request<PreferenceIngredient[]>(`/preferences/catalog?${params}`, { signal }));
+    result.push(...await request<PreferenceIngredient[]>('/preferences/catalog', {
+      method: 'POST', signal, body: JSON.stringify({ ids: unique.slice(offset, offset + 100) })
+    }));
   }
   return result;
 }

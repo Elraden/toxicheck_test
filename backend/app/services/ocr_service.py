@@ -52,7 +52,7 @@ class OcrService:
             return OcrResult(status="error", message="Изображение слишком большое. Максимум 12 МБ.")
         logger.info(
             "OCR image received source=%s image_format=%s payload_chars=%s",
-            source,
+            "provided" if source else "unknown",
             image_format,
             len(payload),
         )
@@ -62,7 +62,7 @@ class OcrService:
         except Exception:
             logger.warning(
                 "OCR image rejected source=%s reason=invalid_base64",
-                source,
+                "provided" if source else "unknown",
             )
             return OcrResult(
                 status="error",
@@ -91,7 +91,7 @@ class OcrService:
         logger.info(
             "OCR request started mode=http request_id=%s source=%s image_format=%s",
             request_id,
-            source,
+            "provided" if source else "unknown",
             image_format,
         )
 
@@ -121,8 +121,8 @@ class OcrService:
         logger.info(
             "OCR HTTP response received request_id=%s status=%s processing_time_ms=%s",
             request_id,
-            data.get("status"),
-            data.get("processing_time_ms"),
+            data.get("status") if data.get("status") in ("success", "needs_retake") else "error",
+            data.get("processing_time_ms") if type(data.get("processing_time_ms")) is int else None,
         )
 
         if data.get("status") not in {"success", "needs_retake"}:
@@ -149,10 +149,9 @@ class OcrService:
 
         if composition and not is_probable_composition_text(composition):
             logger.info(
-                "OCR composition rejected request_id=%s source=%s reason=not_probable text=%r",
+                "OCR composition rejected request_id=%s source=%s reason=not_probable",
                 request_id,
-                source,
-                composition,
+                "provided" if source else "unknown",
             )
             composition = ""
 
@@ -199,7 +198,7 @@ class OcrService:
         try:
             return await asyncio.to_thread(recognize)
         except Exception as error:
-            logger.warning("Embedded OCR failed source=%s error_type=%s", source, type(error).__name__)
+            logger.warning("Embedded OCR failed source=%s error_type=%s", "provided" if source else "unknown", type(error).__name__)
             return OcrResult(
                 status="ocr_unavailable",
                 message="Не удалось обработать фотографию. Повторите снимок или попробуйте позже.",
@@ -215,7 +214,7 @@ class OcrService:
         logger.info(
             "OCR request started mode=embedded request_id=%s source=%s",
             request_id,
-            source,
+            "provided" if source else "unknown",
         )
 
         embedded_ocr = _load_embedded_ocr_module()
@@ -228,7 +227,7 @@ class OcrService:
             )
 
         gray, metrics = embedded_ocr.adaptive_enhance(image)
-        logger.info("OCR preprocessing request_id=%s source=%s metrics=%s", request_id, source, metrics)
+        logger.info("OCR preprocessing request_id=%s source=%s metrics=%s", request_id, "provided" if source else "unknown", {key: metrics[key] for key in ("blur_score", "contrast_score", "median_word_height_px", "upscale_factor", "applied_clahe", "applied_sharpen") if key in metrics and type(metrics[key]) in (int, float, bool)})
         raw_text, confidence = embedded_ocr.run_ocr(gray)
 
         if not raw_text.strip() or confidence < embedded_ocr.CONFIDENCE_RETAKE_THRESHOLD:
@@ -278,25 +277,10 @@ class OcrService:
             "OCR result mode=%s request_id=%s source=%s status=%s confidence=%s processing_time_ms=%s",
             mode,
             request_id,
-            source,
+            "provided" if source else "unknown",
             result.status,
             result.confidence,
             result.processing_time_ms,
-        )
-        logger.info(
-            "OCR raw_text request_id=%s text=%r",
-            request_id,
-            result.raw_text,
-        )
-        logger.info(
-            "OCR composition_text request_id=%s text=%r",
-            request_id,
-            result.composition_text,
-        )
-        logger.info(
-            "OCR allergens_text request_id=%s text=%r",
-            request_id,
-            result.allergens_text,
         )
 
     async def enqueue_image(self, image_base64: str) -> OcrResult:

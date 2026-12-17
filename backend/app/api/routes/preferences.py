@@ -11,6 +11,7 @@ from app.schemas.identity import PersonalPreferences, SavePersonalPreferences, I
 
 from app.schemas.preferences import (
     PreferenceIngredientOut,
+    SelectedPreferencesRequest,
     SaveAnonymousPreferencesRequest,
     SaveAnonymousPreferencesResponse,
 )
@@ -40,6 +41,18 @@ async def get_preferences_catalog(
     ids: list[str] | None = Query(default=None, max_length=100),
     session: AsyncSession = Depends(get_catalog_session),
 ) -> list[PreferenceIngredientOut]:
+    return await _select_catalog(ids, session)
+
+
+@router.post("/catalog", response_model=list[PreferenceIngredientOut])
+async def post_preferences_catalog(
+    payload: SelectedPreferencesRequest,
+    session: AsyncSession = Depends(get_catalog_session),
+) -> list[PreferenceIngredientOut]:
+    return await _select_catalog(payload.ids, session)
+
+
+async def _select_catalog(ids: list[str] | None, session: AsyncSession) -> list[PreferenceIngredientOut]:
     result = await session.execute(text("""
         SELECT i.id::text, i.canonical_name_ru AS name, i.e_code AS code,
                COALESCE(i.category, '') AS category,

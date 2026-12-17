@@ -1,6 +1,10 @@
 from pydantic import BaseModel, Field
 
 
+class SelectedPreferencesRequest(BaseModel):
+    ids: list[str] = Field(max_length=100)
+
+
 class PreferenceIngredientOut(BaseModel):
     id: str
     name: str

@@ -49,11 +49,8 @@ async def scan_composition(
     analysis = await process_ocr_result(session, result, payload.preferences)
     if analysis is not None:
         logger.info(
-            "OCR catalog result source=%s matched=%s unmatched=%r verdict=%s",
-            payload.capture_source,
-            [{"id": item.ingredient_id, "raw": item.raw_text, "name": item.name,
-              "severity": item.severity} for item in analysis.matched],
-            analysis.unmatched, analysis.verdict.level,
+            "OCR catalog result matched_count=%s unmatched_count=%s",
+            len(analysis.matched), len(analysis.unmatched),
         )
 
     return CompositionScanResponse(
