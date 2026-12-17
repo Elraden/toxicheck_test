@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.router import api_router
 from app.core.config import settings
-from app.core.catalog_privacy import CatalogAccessFilter, is_catalog_path
+from app.core.catalog_privacy import CatalogAccessFilter, CatalogHttpxFilter, is_catalog_path
 
 
 def create_app() -> FastAPI:
@@ -23,6 +23,10 @@ def create_app() -> FastAPI:
     access_logger = logging.getLogger("uvicorn.access")
     if not any(isinstance(f, CatalogAccessFilter) for f in access_logger.filters):
         access_logger.addFilter(CatalogAccessFilter())
+
+    httpx_logger = logging.getLogger('httpx')
+    if not any(isinstance(f, CatalogHttpxFilter) for f in httpx_logger.filters):
+        httpx_logger.addFilter(CatalogHttpxFilter())
 
     @asynccontextmanager
     async def lifespan(app):
