@@ -441,3 +441,54 @@ test('historical comparison reference opens blank personal answers and saves the
  await expect(page.getByRole('group',{name:'E211',exact:true}).getByRole('radio',{name:'Не удалось определить',exact:true})).toBeChecked();
  await expect(fullList).toHaveValue('');
 });
+
+test('review arrows preserve filtered order across pages and protect unsaved changes',async({page})=>{
+ const validation={revision:1,status:'unreviewed',ground_truth_e_codes:[],personal_e_answers:null,
+  verified_label_text:'',comment:'',reviewer_id:null,updated_at:'2026-12-01T10:00:00Z'};
+ const runs=Array.from({length:31},(_,i)=>({id:'run-'+i,scenario:'comparison',stage:'completed',case_id:'case-'+i,
+  case_title:'Этикетка '+(i+1),study_title:'Проверка рабочей гипотезы',participant_id:participant,participant_number:127,protocol_version:'2',
+  exclusions:[{e_code:'E202'}],photos:[{id:'p'}],attempts:[],audit:[],validation,external_search_used:null,
+  validation_status:'unreviewed',photo_count:1,created_at:'2026-12-01T10:00:00Z'}));
+ let filtered=runs;
+ await page.route('**/api/**',async route=>{
+  const url=new URL(route.request().url()),path=url.pathname;
+  if(path==='/api/auth/session')return route.fulfill({json:{...session,admin:{id:'admin',role:'admin',account_kind:'account',display_name:null},admin_csrf:'admin-test'}});
+  if(path==='/api/admin/research/runs'){
+   const offset=Number(url.searchParams.get('offset')),limit=Number(url.searchParams.get('limit'));
+   const list=url.searchParams.get('validation')==='unreviewed'?filtered:runs;
+   return route.fulfill({json:{items:list.slice(offset,offset+limit),total:list.length}});
+  }
+  const run=runs.find(r=>path==='/api/admin/research/runs/'+r.id);
+  if(run)return route.fulfill({json:run});
+  if(path==='/api/admin/research/runs/run-29/validation'){
+   filtered=filtered.filter(r=>r.id!=='run-29');
+   return route.fulfill({json:{...runs[29],validation:{...validation,status:'confirmed',revision:2,personal_e_answers:{E202:'absent'}}}});
+  }
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/app/admin/research');
+ await page.getByLabel('Проверка эталона',{exact:true}).selectOption('unreviewed');
+ await page.getByRole('button',{name:'Применить фильтры'}).click();
+ await page.getByRole('button',{name:/^Этикетка 30 /}).click();
+ const previous=page.getByRole('button',{name:'← Предыдущая',exact:true});
+ const next=page.getByRole('button',{name:'Следующая →',exact:true});
+ await expect(page.getByText('30 / 31',{exact:true})).toBeVisible();
+ await page.getByLabel('Комментарий').fill('Черновик');
+ page.once('dialog',dialog=>dialog.dismiss());
+ await next.click();
+ await expect(page.getByLabel('Комментарий')).toHaveValue('Черновик');
+ await expect(page.getByRole('heading',{name:'Этикетка 30',exact:true})).toBeVisible();
+ await page.getByLabel('Комментарий').fill('');
+ await page.getByRole('radio',{name:'Отсутствует',exact:true}).check();
+ await page.getByRole('button',{name:'Сохранить эталон'}).click();
+ await expect(page.getByText('Эталон сохранён.',{exact:false})).toBeVisible();
+ await next.click();
+ await expect(page.getByRole('heading',{name:'Этикетка 31',exact:true})).toBeVisible();
+ await expect(next).toBeDisabled();
+ await expect(page.locator('input[type=radio]:checked')).toHaveCount(0);
+ await previous.click();
+ await expect(page.getByRole('heading',{name:'Этикетка 30',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'← К списку проверок'}).click();
+ await expect(page.getByLabel('Проверка эталона',{exact:true})).toHaveValue('unreviewed');
+ await expect(page.getByText('Найдено проверок: 30')).toBeVisible();
+});
