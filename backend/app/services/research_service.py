@@ -233,6 +233,27 @@ class ResearchService:
             raise HTTPException(409, 'Эталон изменён другим проверяющим. Обновите страницу.')
         personal = run['scenario'] == 'comparison'
         answers = payload.personal_e_answers
+        full_codes = (normalize_codes(payload.full_ground_truth_e_codes)
+                      if payload.full_ground_truth_e_codes is not None else None)
+        if not personal and full_codes is not None:
+            raise HTTPException(422, 'Используйте полный эталонный список E-кодов исследования OCR.')
+        if personal and answers is None and full_codes is not None:
+            # The auxiliary full list can be corrected/cleared independently of a personal review.
+            previous_full = current['legacy_ground_truth_e_codes']
+            if previous_full is None:
+                previous_full = current['ground_truth_e_codes'] if current['personal_e_answers'] is None else []
+            status, codes = current['status'], current['ground_truth_e_codes']
+            if current['personal_e_answers'] is None and sorted(previous_full) != full_codes:
+                # A changed historical reference is not a confirmed negative observation.
+                status, codes = 'unreviewed', []
+            await self.db.execute(text('''UPDATE research.validations
+                SET revision=revision+1,status=:status,ground_truth_e_codes=CAST(:codes AS jsonb),
+                legacy_ground_truth_e_codes=CAST(:full AS jsonb),updated_at=now()
+                WHERE run_id=:id'''), dict(id=run_id, status=status, codes=encoded(codes), full=encoded(full_codes)))
+            await self.audit(actor, 'validation_updated', run_id, {'before': dict(current),
+                'after': {'status': status, 'ground_truth_e_codes': codes,
+                          'legacy_ground_truth_e_codes': full_codes}, 'action': 'full_list_updated'})
+            return await self.detail(run_id, admin=True)
         if personal:
             status, codes = personal_review(run['exclusions'], answers)
             if run['stage'] not in ('completed', 'aborted'):
@@ -254,6 +275,7 @@ class ResearchService:
         await self.db.execute(text('''UPDATE research.validations SET revision=revision+1,status=:status,
             verified_label_text=:label,ground_truth_e_codes=CAST(:codes AS jsonb),comment=:comment,
             legacy_ground_truth_e_codes=CASE
+                WHEN :personal AND CAST(:full AS jsonb) IS NOT NULL THEN CAST(:full AS jsonb)
                 WHEN :personal AND personal_e_answers IS NULL AND legacy_ground_truth_e_codes IS NULL
                     AND (revision>0 OR status<>'unreviewed' OR ground_truth_e_codes<>'[]'::jsonb)
                 THEN ground_truth_e_codes ELSE legacy_ground_truth_e_codes END,
@@ -261,6 +283,7 @@ class ResearchService:
             reviewer_id=:actor,updated_at=now() WHERE run_id=:id'''),
             dict(id=run_id, status=status, label=payload.verified_label_text.strip(), codes=encoded(codes),
                  comment=payload.comment, actor=actor, personal=personal,
+                 full=encoded(full_codes) if full_codes is not None else None,
                  answers=encoded(answers) if answers is not None else None))
         await self.audit(actor, 'validation_updated', run_id, {'before': dict(current),
             'after': {**payload.model_dump(), 'status': status, 'ground_truth_e_codes': codes}})

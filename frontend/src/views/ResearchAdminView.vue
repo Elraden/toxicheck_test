@@ -18,6 +18,16 @@ const instruction = ref('Изучите полный состав продукт
 const detail = ref<ResearchRun | null>(null), reveal = ref(false), linkCase = ref('');
 const review = ref<Validation | null>(null), codes = ref(''), includePhotos = ref(false);
 const personalAnswers = ref<Answers>({});
+const fullCodes = ref(''), savedFullCodes = ref('');
+const fullCodesDirty = computed(() => fullCodes.value !== savedFullCodes.value);
+function resetFullCodes(validation?: Validation) {
+  const values = validation?.legacy_ground_truth_e_codes
+    ?? (validation?.personal_e_answers == null ? validation?.ground_truth_e_codes : []) ?? [];
+  fullCodes.value = savedFullCodes.value = values.join(', ');
+}
+function parseFullCodes() {
+  return fullCodes.value.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
+}
 const personalValidation = computed(() => detail.value?.scenario === 'comparison');
 const personalCodes = computed(() => [...new Set(detail.value?.exclusions.map(item => item.e_code) ?? [])]);
 const answeredCount = computed(() => personalCodes.value.filter(code => !!personalAnswers.value[code]).length);
@@ -25,7 +35,7 @@ const allAnswered = computed(() => personalCodes.value.length > 0 && answeredCou
 const proposedStatus = computed(() => !allAnswered.value ? 'unreviewed'
   : personalCodes.value.some(code => personalAnswers.value[code] === 'unknown') ? 'clarification' : 'confirmed');
 const legacyReview = computed(() => personalValidation.value && review.value && review.value.personal_e_answers == null
-  && (review.value.revision > 0 || review.value.status !== 'unreviewed' || review.value.ground_truth_e_codes.length > 0));
+  && (review.value.status !== 'unreviewed' || review.value.ground_truth_e_codes.length > 0 || !!review.value.legacy_ground_truth_e_codes?.length));
 const canSaveReview = computed(() => !personalValidation.value || (allAnswered.value
   && ['completed', 'aborted'].includes(detail.value?.stage ?? '')
   && (!!detail.value?.photos.length || personalCodes.value.every(code => personalAnswers.value[code] === 'unknown'))));
@@ -89,6 +99,7 @@ async function openRun(id: string, showResults = false) {
       review.value = value.validation ? { ...value.validation } : null;
       codes.value = value.scenario === 'comparison' ? '' : value.validation?.ground_truth_e_codes.join(', ') || '';
       personalAnswers.value = { ...value.validation?.personal_e_answers };
+      resetFullCodes(value.validation);
       linkCase.value = value.case_id;
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -99,14 +110,29 @@ async function saveReview() {
   await task(async () => {
     const data = await researchWrite<ResearchRun>(`/runs/${detail.value!.id}/validation`, {
       revision: review.value!.revision, verified_label_text: review.value!.verified_label_text, comment: review.value!.comment,
-      ...(personalValidation.value ? { personal_e_answers: { ...personalAnswers.value } } : {
+      ...(personalValidation.value ? { personal_e_answers: { ...personalAnswers.value },
+        ...(fullCodesDirty.value ? { full_ground_truth_e_codes: parseFullCodes() } : {}) } : {
         status: review.value!.status, ground_truth_e_codes: codes.value.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean)
       })
     }, true, 'PUT');
     detail.value = data; review.value = { ...data.validation! }; reveal.value = false;
     codes.value = personalValidation.value ? '' : data.validation!.ground_truth_e_codes.join(', ');
     personalAnswers.value = { ...data.validation!.personal_e_answers };
+    resetFullCodes(data.validation);
     message.value = 'Эталон сохранён. Действие записано в журнал.';
+  });
+}
+async function saveFullCodes() {
+  if (!detail.value || !review.value || !personalValidation.value || !fullCodesDirty.value) return;
+  await task(async () => {
+    const data = await researchWrite<ResearchRun>(`/runs/${detail.value!.id}/validation`, {
+      revision: review.value!.revision, full_ground_truth_e_codes: parseFullCodes()
+    }, true, 'PUT');
+    // Keep unsaved personal answers, text and comment when only the optional list is saved.
+    const { verified_label_text, comment } = review.value!;
+    detail.value = data; review.value = { ...data.validation!, verified_label_text, comment }; reveal.value = false;
+    resetFullCodes(data.validation);
+    message.value = 'Дополнительный список E-кодов сохранён.';
   });
 }
 async function exportData() {
@@ -162,6 +188,12 @@ onMounted(initialize);
               <p v-if="!['completed', 'aborted'].includes(detail.stage)" class="muted">Сохранение доступно после завершения проверки участником.</p>
               <p v-else-if="!detail.photos.length" class="muted">Без исходного фото можно сохранить только неопределённые ответы.</p>
               <label>Подтверждённый текст состава (необязательно)<textarea v-model="review.verified_label_text" maxlength="30000"></textarea></label>
+              <label>Все эталонные E-коды через запятую (необязательно)<input v-model="fullCodes" placeholder="E202, E211"></label>
+              <p class="muted">Дополнительный список не заменяет персональные ответы. При изменении старого эталона до персональной перепроверки его статус сбрасывается, предыдущая версия остаётся в журнале.</p>
+              <div class="research-actions">
+                <button type="button" :disabled="busy || !fullCodes" @click="fullCodes = ''">Очистить список</button>
+                <button type="button" :disabled="busy || !fullCodesDirty" @click="saveFullCodes">Сохранить список E-кодов</button>
+              </div>
             </template>
             <template v-else>
               <p class="muted">Сверьте текст с фотографией. Ответы участника и результат алгоритма скрыты до отдельного раскрытия.</p>

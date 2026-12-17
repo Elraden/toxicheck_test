@@ -349,6 +349,44 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         items=(await self.client.get("/api/admin/research/runs")).json()["items"]
         self.assertFalse(next(x for x in items if x["id"]==str(rid))["legacy_validation"])
 
+    async def test_optional_full_list_clear_does_not_confirm_or_change_personal_truth(self):
+        started=await self.start()
+        self.assertEqual(started.status_code,200,started.text)
+        rid=UUID(started.json()["id"])
+        url="/api/admin/research/runs/"+str(rid)
+        await self.conn.execute("UPDATE research.runs SET stage='completed' WHERE id=$1",rid)
+        await self.conn.execute("""INSERT INTO research.photos(id,run_id,storage_key,mime_type,sha256,size_bytes)
+            VALUES($1,$2,$3,'image/png','test',100)""",uuid4(),rid,str(uuid4()))
+        await self.conn.execute("""UPDATE research.validations SET revision=1,status='confirmed',
+            ground_truth_e_codes='["E216","E999"]',verified_label_text='Old reference' WHERE run_id=$1""",rid)
+        cleared=await self.client.put(url+"/validation",json={"revision":1,"full_ground_truth_e_codes":[]})
+        self.assertEqual(cleared.status_code,200,cleared.text)
+        saved=cleared.json()["validation"]
+        self.assertEqual(saved["status"],"unreviewed")
+        self.assertEqual(saved["ground_truth_e_codes"],[])
+        self.assertEqual(saved["legacy_ground_truth_e_codes"],[])
+        self.assertIsNone(saved["personal_e_answers"])
+        self.assertEqual(saved["verified_label_text"],"Old reference")
+        self.assertEqual((await self.client.put(url+"/validation",json={"revision":1,"full_ground_truth_e_codes":[]})).status_code,409)
+        # New personal truth is saved independently of the optional full list.
+        reviewed=await self.client.put(url+"/validation",json={"revision":2,
+            "personal_e_answers":{"E216":"present"},"full_ground_truth_e_codes":["E999"]})
+        self.assertEqual(reviewed.status_code,200,reviewed.text)
+        saved=reviewed.json()["validation"]
+        self.assertEqual(saved["status"],"confirmed")
+        self.assertEqual(saved["ground_truth_e_codes"],["E216"])
+        self.assertEqual(saved["legacy_ground_truth_e_codes"],["E999"])
+        cleared=await self.client.put(url+"/validation",json={"revision":3,"full_ground_truth_e_codes":[]})
+        self.assertEqual(cleared.status_code,200,cleared.text)
+        saved=cleared.json()["validation"]
+        self.assertEqual(saved["status"],"confirmed")
+        self.assertEqual(saved["ground_truth_e_codes"],["E216"])
+        self.assertEqual(saved["personal_e_answers"],{"E216":"present"})
+        self.assertEqual(saved["legacy_ground_truth_e_codes"],[])
+        audit=cleared.json()["audit"]
+        self.assertTrue(any(event["event"]=="validation_updated" and
+            event["details"].get("before",{}).get("ground_truth_e_codes")==["E216","E999"] for event in audit))
+
     async def test_migration_repeat_keeps_data_and_rejects_unassigned_creation(self):
         run=(await self.start()).json()
         for name in SCHEMAS:
