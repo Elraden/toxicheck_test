@@ -12,6 +12,8 @@ import ResearchAnswers from '@/components/ResearchAnswers.vue';
 const router = useRouter();
 const authorized = ref(false), busy = ref(false), error = ref(''), message = ref('');
 const studies = ref<Study[]>([]), rows = ref<RunSummary[]>([]), total = ref(0), offset = ref(0);
+const navigationIds = ref<string[]>([]), appliedFilter = ref('');
+const navigationIndex = computed(() => navigationIds.value.indexOf(detail.value?.id ?? ''));
 const studyId = ref(''), participantId = ref(''), caseId = ref(''), stage = ref(''), validationStatus = ref(''), since = ref(''), until = ref(''), errorsOnly = ref(false);
 const title = ref(''), scenario = ref('comparison'), protocol = ref('2');
 const instruction = ref('Изучите полный состав продукта. Обратите внимание на E-добавки и незнакомые ингредиенты. Определите, присутствуют ли E-добавки из ваших исключений, в том числе под альтернативными названиями.');
@@ -27,6 +29,19 @@ function resetFullCodes(validation?: Validation) {
 }
 function parseFullCodes() {
   return fullCodes.value.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
+}
+const hasUnsavedChanges = computed(() => {
+  const saved = detail.value?.validation;
+  const draft = review.value;
+  return !!detail.value && (linkCase.value !== detail.value.case_id || (!!saved && !!draft && (
+    draft.verified_label_text !== saved.verified_label_text || draft.comment !== saved.comment
+    || (personalValidation.value
+      ? fullCodesDirty.value || personalCodes.value.some(code => personalAnswers.value[code] !== saved.personal_e_answers?.[code])
+      : draft.status !== saved.status || codes.value !== saved.ground_truth_e_codes.join(', '))
+  )));
+});
+function canLeaveRun() {
+  return !hasUnsavedChanges.value || window.confirm('Есть несохранённые изменения. Перейти без сохранения?');
 }
 const personalValidation = computed(() => detail.value?.scenario === 'comparison');
 const personalCodes = computed(() => [...new Set(detail.value?.exclusions.map(item => item.e_code) ?? [])]);
@@ -61,12 +76,47 @@ async function task(fn: () => Promise<void>) {
   try { await fn(); } catch (e) { error.value = e instanceof Error ? e.message : 'Не удалось выполнить запрос'; }
   finally { busy.value = false; }
 }
+function fetchRows(query: string, start: number, limit: number) {
+  const params = new URLSearchParams(query);
+  params.set('offset', String(start)); params.set('limit', String(limit));
+  return request<{ items: RunSummary[]; total: number }>(`/admin/research/runs?${params}`);
+}
 async function loadRows(reset = true) {
-  if (reset) offset.value = 0;
-  const params = new URLSearchParams(filterQuery.value);
-  params.set('offset', String(offset.value)); params.set('limit', '30');
-  const page = await request<{ items: RunSummary[]; total: number }>(`/admin/research/runs?${params}`);
+  const query = reset ? filterQuery.value.toString() : appliedFilter.value;
+  let start = reset ? 0 : offset.value;
+  let page = await fetchRows(query, start, 30);
+  if (start > 0 && start >= page.total) {
+    start = Math.floor(Math.max(0, page.total - 1) / 30) * 30;
+    page = await fetchRows(query, start, 30);
+  }
+  appliedFilter.value = query; offset.value = start;
   rows.value = page.items; total.value = page.total;
+}
+// Freeze the filtered order before reviewing so saving a run cannot shift or skip its neighbours.
+async function snapshotNavigation(id: string) {
+  const visible = rows.value.map(row => row.id);
+  if (offset.value === 0 && total.value <= visible.length) return visible;
+  const ids: string[] = [];
+  for (let start = 0, count = total.value; start < count; start += 100) {
+    const page = await fetchRows(appliedFilter.value, start, 100);
+    ids.push(...page.items.map(row => row.id));
+    count = page.total;
+    if (!page.items.length) break;
+  }
+  return ids.includes(id) ? [...new Set(ids)] : visible;
+}
+async function navigateRun(delta: number) {
+  if (busy.value || navigationIndex.value < 0) return;
+  const id = navigationIds.value[navigationIndex.value + delta];
+  if (id && canLeaveRun()) await openRun(id);
+}
+async function backToRuns() {
+  if (busy.value || !canLeaveRun()) return;
+  await task(async () => {
+    await loadRows(false);
+    detail.value = null;
+    navigationIds.value = [];
+  });
 }
 async function initialize() {
   await task(async () => {
@@ -93,7 +143,9 @@ async function toggleStudy(item: Study) {
 async function openRun(id: string, showResults = false) {
   await task(async () => {
     const preserveDraft = showResults && detail.value?.id === id;
+    const navigation = detail.value ? navigationIds.value : await snapshotNavigation(id);
     const value = await request<ResearchRun>(`/admin/research/runs/${id}?reveal=${showResults}`);
+    navigationIds.value = navigation;
     detail.value = value; reveal.value = showResults;
     if (!preserveDraft) {
       review.value = value.validation ? { ...value.validation } : null;
@@ -164,7 +216,12 @@ onMounted(initialize);
     <template v-if="authorized">
       <ResearchAssignmentsAdmin v-if="!detail" :studies="studies" />
       <template v-if="detail">
-        <button :disabled="busy" @click="detail = null; task(() => loadRows(false))">← К списку проверок</button>
+        <button :disabled="busy" @click="backToRuns">← К списку проверок</button>
+        <nav class="research-actions" aria-label="Навигация по проверкам">
+          <button type="button" :disabled="busy || navigationIndex <= 0" @click="navigateRun(-1)">← Предыдущая</button>
+          <span aria-live="polite">{{ navigationIndex + 1 }} / {{ navigationIds.length }}</span>
+          <button type="button" :disabled="busy || navigationIndex < 0 || navigationIndex >= navigationIds.length - 1" @click="navigateRun(1)">Следующая →</button>
+        </nav>
         <section class="research-card"><h2>{{ detail.case_title }}</h2><p>{{ detail.study_title }} · {{ stageNames[detail.stage] }}</p>
           <p class="muted research-prewrap">Проверка: {{ detail.id }}<br>Участник: P-{{ String(detail.participant_number).padStart(6,"0") }} ({{ detail.participant_id }})<br>Этикетка: {{ detail.case_id }}<br>Протокол: {{ detail.protocol_version }}</p>
           <p>Ручной этап: {{ detail.manual_skipped?'Пропущен':duration(detail.manual_duration_ms) }} · ToxiCheck: {{ duration(detail.app_duration_ms) }}</p>
