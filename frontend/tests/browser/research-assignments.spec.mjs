@@ -467,9 +467,9 @@ test('review arrows preserve filtered order across pages and protect unsaved cha
   return route.fulfill({json:[]});
  });
  await page.goto('/app/admin/research');
- await page.getByLabel('Проверка эталона',{exact:true}).selectOption('unreviewed');
+ await page.locator('label').filter({hasText:'Проверка эталона'}).locator('select').selectOption('unreviewed');
  await page.getByRole('button',{name:'Применить фильтры'}).click();
- await page.getByRole('button',{name:/^Этикетка 30 /}).click();
+ await page.getByRole('button').filter({has:page.getByText('Этикетка 30',{exact:true})}).click();
  const previous=page.getByRole('button',{name:'← Предыдущая',exact:true});
  const next=page.getByRole('button',{name:'Следующая →',exact:true});
  await expect(page.getByText('30 / 31',{exact:true})).toBeVisible();
@@ -489,6 +489,6 @@ test('review arrows preserve filtered order across pages and protect unsaved cha
  await previous.click();
  await expect(page.getByRole('heading',{name:'Этикетка 30',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'← К списку проверок'}).click();
- await expect(page.getByLabel('Проверка эталона',{exact:true})).toHaveValue('unreviewed');
+ await expect(page.locator('label').filter({hasText:'Проверка эталона'}).locator('select')).toHaveValue('unreviewed');
  await expect(page.getByText('Найдено проверок: 30')).toBeVisible();
 });
