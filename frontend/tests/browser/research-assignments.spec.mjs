@@ -387,3 +387,44 @@ test('research photo selection accepts over 12 MiB and rejects over 32 MiB',asyn
  await input.setInputFiles({name:'oversize.png',mimeType:'image/png',buffer:Buffer.alloc(32*1024*1024+1)});
  await expect(page.getByText('Выберите фото размером до 32 МБ.',{exact:false})).toBeVisible();
 });
+
+
+test('historical comparison reference opens blank personal answers and saves them independently',async({page})=>{
+ const validation={revision:1,status:'confirmed',ground_truth_e_codes:['E202','E999'],personal_e_answers:null,
+  verified_label_text:'Старый текст',comment:'',reviewer_id:'admin',updated_at:'2026-12-01T10:00:00Z'};
+ const run={id:'legacy-run',scenario:'comparison',stage:'completed',case_id:'case',case_title:'Старая этикетка',
+  study_title:'Проверка рабочей гипотезы',participant_id:participant,participant_number:127,protocol_version:'2',
+  exclusions:[{e_code:'E202'},{e_code:'E211'}],photos:[{id:'p'}],attempts:[],audit:[],validation,external_search_used:null};
+ const saved=[];
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/api/auth/session')return route.fulfill({json:{...session,admin:{id:'admin',role:'admin',account_kind:'account',display_name:null},admin_csrf:'admin-test'}});
+  if(path==='/api/admin/research/runs')return route.fulfill({json:{items:[{...run,validation_status:validation.status,legacy_validation:!validation.personal_e_answers,photo_count:1,created_at:'2026-12-01T10:00:00Z'}],total:1}});
+  if(path==='/api/admin/research/runs/legacy-run')return route.fulfill({json:run});
+  if(path==='/api/admin/research/runs/legacy-run/validation'){
+   const body=route.request().postDataJSON();saved.push(body);
+   Object.assign(validation,{revision:2,status:'clarification',ground_truth_e_codes:[],personal_e_answers:body.personal_e_answers,legacy_ground_truth_e_codes:['E202','E999']});
+   return route.fulfill({json:run});
+  }
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/app/admin/research');
+ await page.getByRole('button',{name:/Старая этикетка/}).click();
+ await expect(page.getByText('Есть исторический эталон',{exact:false})).toBeVisible();
+ await expect(page.getByRole('radio')).toHaveCount(6);
+ await expect(page.locator('input[type=radio]:checked')).toHaveCount(0);
+ await expect(page.getByLabel('Все эталонные E-коды через запятую')).toHaveCount(0);
+ const save=page.getByRole('button',{name:'Сохранить эталон'});
+ await expect(save).toBeDisabled();
+ await page.getByRole('group',{name:'E202',exact:true}).getByRole('radio',{name:'Отсутствует',exact:true}).check();
+ await expect(save).toBeDisabled();
+ await page.getByRole('group',{name:'E211',exact:true}).getByRole('radio',{name:'Не удалось определить',exact:true}).check();
+ await expect(save).toBeEnabled();
+ await save.click();
+ await expect(page.getByText('Эталон сохранён.',{exact:false})).toBeVisible();
+ expect(saved).toEqual([{revision:1,verified_label_text:'Старый текст',comment:'',personal_e_answers:{E202:'absent',E211:'unknown'}}]);
+ await page.getByRole('button',{name:'← К списку проверок'}).click();
+ await page.getByRole('button',{name:/Старая этикетка/}).click();
+ await expect(page.getByRole('group',{name:'E202',exact:true}).getByRole('radio',{name:'Отсутствует',exact:true})).toBeChecked();
+ await expect(page.getByRole('group',{name:'E211',exact:true}).getByRole('radio',{name:'Не удалось определить',exact:true})).toBeChecked();
+});

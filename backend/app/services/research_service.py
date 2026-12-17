@@ -10,7 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.research import RunInput, StageInput, ValidationInput
-from app.services.research_final import final_projection
+from app.services.research_final import FINAL_PHOTO, final_projection
+from app.services.research_validation import personal_review
 
 
 def utcnow():
@@ -230,18 +231,39 @@ class ResearchService:
         current = (await self.db.execute(text('SELECT * FROM research.validations WHERE run_id=:id FOR UPDATE'), dict(id=run_id))).mappings().one()
         if current['revision'] != payload.revision:
             raise HTTPException(409, 'Эталон изменён другим проверяющим. Обновите страницу.')
-        codes = normalize_codes(payload.ground_truth_e_codes)
-        if payload.status == 'confirmed':
+        personal = run['scenario'] == 'comparison'
+        answers = payload.personal_e_answers
+        if personal:
+            status, codes = personal_review(run['exclusions'], answers)
             if run['stage'] not in ('completed', 'aborted'):
-                raise HTTPException(409, 'Подтверждение доступно после завершения участником проверки.')
-            if not payload.verified_label_text.strip() or not await self.db.scalar(text('SELECT count(*) FROM research.photos WHERE run_id=:id'), dict(id=run_id)):
-                raise HTTPException(422, 'Для подтверждения нужны фотография и проверенный текст состава.')
+                raise HTTPException(409, 'Проверка эталона доступна после завершения участником задания.')
+            # An independently determined pair requires the original photo of the accepted attempt.
+            if status == 'confirmed' or any(a != 'unknown' for a in answers.values()):
+                if not await self.db.scalar(text(f'SELECT ({FINAL_PHOTO}) FROM research.runs r WHERE r.id=:id'), dict(id=run_id)):
+                    raise HTTPException(422, 'Для подтверждения присутствия или отсутствия нужна исходная фотография.')
+        else:
+            # The separate full-OCR research retains its original validation interface and rules.
+            if answers is not None or payload.status is None:
+                raise HTTPException(422, 'Укажите статус и полный эталонный список E-кодов.')
+            status, codes = payload.status, normalize_codes(payload.ground_truth_e_codes)
+            if status == 'confirmed':
+                if run['stage'] not in ('completed', 'aborted'):
+                    raise HTTPException(409, 'Подтверждение доступно после завершения участником проверки.')
+                if not payload.verified_label_text.strip() or not await self.db.scalar(text('SELECT count(*) FROM research.photos WHERE run_id=:id'), dict(id=run_id)):
+                    raise HTTPException(422, 'Для подтверждения нужны фотография и проверенный текст состава.')
         await self.db.execute(text('''UPDATE research.validations SET revision=revision+1,status=:status,
             verified_label_text=:label,ground_truth_e_codes=CAST(:codes AS jsonb),comment=:comment,
+            legacy_ground_truth_e_codes=CASE
+                WHEN :personal AND personal_e_answers IS NULL AND legacy_ground_truth_e_codes IS NULL
+                    AND (revision>0 OR status<>'unreviewed' OR ground_truth_e_codes<>'[]'::jsonb)
+                THEN ground_truth_e_codes ELSE legacy_ground_truth_e_codes END,
+            personal_e_answers=CAST(:answers AS jsonb),
             reviewer_id=:actor,updated_at=now() WHERE run_id=:id'''),
-            dict(id=run_id, status=payload.status, label=payload.verified_label_text.strip(), codes=encoded(codes),
-                 comment=payload.comment, actor=actor))
-        await self.audit(actor, 'validation_updated', run_id, {'before': dict(current), 'after': payload.model_dump()})
+            dict(id=run_id, status=status, label=payload.verified_label_text.strip(), codes=encoded(codes),
+                 comment=payload.comment, actor=actor, personal=personal,
+                 answers=encoded(answers) if answers is not None else None))
+        await self.audit(actor, 'validation_updated', run_id, {'before': dict(current),
+            'after': {**payload.model_dump(), 'status': status, 'ground_truth_e_codes': codes}})
         return await self.detail(run_id, admin=True)
 
 

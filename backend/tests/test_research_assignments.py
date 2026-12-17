@@ -307,6 +307,48 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["client_e2e_ms"],18000);self.assertIsNone(row["app_e2e_ms"])
         self.assertIsNone(row["failure_response_ms"])
 
+    async def test_personal_validation_preserves_historical_list_and_derives_status(self):
+        started=await self.start()
+        self.assertEqual(started.status_code,200,started.text)
+        rid=UUID(started.json()["id"])
+        url="/api/admin/research/runs/"+str(rid)
+        photo=uuid4()
+        await self.conn.execute("UPDATE research.runs SET stage='completed' WHERE id=$1",rid)
+        await self.conn.execute("""INSERT INTO research.photos(id,run_id,storage_key,mime_type,sha256,size_bytes)
+            VALUES($1,$2,$3,'image/png','test',100)""",photo,rid,str(photo))
+        await self.conn.execute("""UPDATE research.validations SET revision=1,status='confirmed',
+            ground_truth_e_codes='["E216","E999"]',verified_label_text='Old reference' WHERE run_id=$1""",rid)
+        migration=DB_DIR/'migrations/20261217_research_personal_validation.sql'
+        await self.conn.execute(migration.read_text(encoding="utf-8"))
+        before=(await self.client.get(url)).json()["validation"]
+        self.assertEqual(before["ground_truth_e_codes"],["E216","E999"])
+        self.assertIsNone(before["personal_e_answers"])
+        self.assertIsNone(before["legacy_ground_truth_e_codes"])
+        items=(await self.client.get("/api/admin/research/runs")).json()["items"]
+        self.assertTrue(next(x for x in items if x["id"]==str(rid))["legacy_validation"])
+        for invalid in ({}, {"E999":"present"}, {"E216":"absent","E999":"present"}):
+            rejected=await self.client.put(url+"/validation",json={"revision":1,"personal_e_answers":invalid})
+            self.assertEqual(rejected.status_code,422,rejected.text)
+        self.assertEqual((await self.client.get(url)).json()["validation"],before)
+        for revision, answer, status, codes in ((1,"unknown","clarification",[]),
+                                                 (2,"absent","confirmed",[]),
+                                                 (3,"present","confirmed",["E216"])):
+            request={"revision":revision,"personal_e_answers":{"E216":answer},
+                     "status":"confirmed","ground_truth_e_codes":["E999"],"comment":"Independent"}
+            saved=await self.client.put(url+"/validation",json=request)
+            self.assertEqual(saved.status_code,200,saved.text)
+            validation=saved.json()["validation"]
+            self.assertEqual(validation["status"],status)
+            self.assertEqual(validation["ground_truth_e_codes"],codes)
+            self.assertEqual(validation["personal_e_answers"],{"E216":answer})
+            self.assertEqual(validation["legacy_ground_truth_e_codes"],["E216","E999"])
+            self.assertEqual((await self.client.put(url+"/validation",json=request)).status_code,409)
+        await self.conn.execute(migration.read_text(encoding="utf-8"))
+        after=(await self.client.get(url)).json()["validation"]
+        self.assertEqual(after,validation)
+        items=(await self.client.get("/api/admin/research/runs")).json()["items"]
+        self.assertFalse(next(x for x in items if x["id"]==str(rid))["legacy_validation"])
+
     async def test_migration_repeat_keeps_data_and_rejects_unassigned_creation(self):
         run=(await self.start()).json()
         for name in SCHEMAS:

@@ -4,9 +4,10 @@ import { useRouter } from 'vue-router';
 import { apiBaseUrl, request } from '@/services/http';
 import { refreshSession } from '@/services/userSession';
 import { researchWrite, photoUrl, duration, stageNames, validationNames, answerNames, attemptNames,
-  type Study, type RunSummary, type ResearchRun, type Validation } from '@/services/research';
+  type Study, type RunSummary, type ResearchRun, type Validation, type Answers } from '@/services/research';
 import '@/research.css';
 import ResearchAssignmentsAdmin from '@/components/ResearchAssignmentsAdmin.vue';
+import ResearchAnswers from '@/components/ResearchAnswers.vue';
 
 const router = useRouter();
 const authorized = ref(false), busy = ref(false), error = ref(''), message = ref('');
@@ -16,6 +17,18 @@ const title = ref(''), scenario = ref('comparison'), protocol = ref('2');
 const instruction = ref('Изучите полный состав продукта. Обратите внимание на E-добавки и незнакомые ингредиенты. Определите, присутствуют ли E-добавки из ваших исключений, в том числе под альтернативными названиями.');
 const detail = ref<ResearchRun | null>(null), reveal = ref(false), linkCase = ref('');
 const review = ref<Validation | null>(null), codes = ref(''), includePhotos = ref(false);
+const personalAnswers = ref<Answers>({});
+const personalValidation = computed(() => detail.value?.scenario === 'comparison');
+const personalCodes = computed(() => [...new Set(detail.value?.exclusions.map(item => item.e_code) ?? [])]);
+const answeredCount = computed(() => personalCodes.value.filter(code => !!personalAnswers.value[code]).length);
+const allAnswered = computed(() => personalCodes.value.length > 0 && answeredCount.value === personalCodes.value.length);
+const proposedStatus = computed(() => !allAnswered.value ? 'unreviewed'
+  : personalCodes.value.some(code => personalAnswers.value[code] === 'unknown') ? 'clarification' : 'confirmed');
+const legacyReview = computed(() => personalValidation.value && review.value && review.value.personal_e_answers == null
+  && (review.value.revision > 0 || review.value.status !== 'unreviewed' || review.value.ground_truth_e_codes.length > 0));
+const canSaveReview = computed(() => !personalValidation.value || (allAnswered.value
+  && ['completed', 'aborted'].includes(detail.value?.stage ?? '')
+  && (!!detail.value?.photos.length || personalCodes.value.every(code => personalAnswers.value[code] === 'unknown'))));
 const filterQuery = computed(() => {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries({ study_id: studyId.value, case_id: caseId.value,
@@ -74,21 +87,25 @@ async function openRun(id: string, showResults = false) {
     detail.value = value; reveal.value = showResults;
     if (!preserveDraft) {
       review.value = value.validation ? { ...value.validation } : null;
-      codes.value = value.validation?.ground_truth_e_codes.join(', ') || '';
+      codes.value = value.scenario === 'comparison' ? '' : value.validation?.ground_truth_e_codes.join(', ') || '';
+      personalAnswers.value = { ...value.validation?.personal_e_answers };
       linkCase.value = value.case_id;
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 }
 async function saveReview() {
-  if (!detail.value || !review.value) return;
+  if (!detail.value || !review.value || !canSaveReview.value) return;
   await task(async () => {
     const data = await researchWrite<ResearchRun>(`/runs/${detail.value!.id}/validation`, {
-      revision: review.value!.revision, status: review.value!.status, verified_label_text: review.value!.verified_label_text,
-      ground_truth_e_codes: codes.value.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean), comment: review.value!.comment
+      revision: review.value!.revision, verified_label_text: review.value!.verified_label_text, comment: review.value!.comment,
+      ...(personalValidation.value ? { personal_e_answers: { ...personalAnswers.value } } : {
+        status: review.value!.status, ground_truth_e_codes: codes.value.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean)
+      })
     }, true, 'PUT');
     detail.value = data; review.value = { ...data.validation! }; reveal.value = false;
-    codes.value = data.validation!.ground_truth_e_codes.join(', ');
+    codes.value = personalValidation.value ? '' : data.validation!.ground_truth_e_codes.join(', ');
+    personalAnswers.value = { ...data.validation!.personal_e_answers };
     message.value = 'Эталон сохранён. Действие записано в журнал.';
   });
 }
@@ -134,13 +151,27 @@ onMounted(initialize);
             <h3>Перенос состава участником</h3><p class="research-prewrap">{{ detail.user_label_text || (detail.labeling_status === 'skipped' ? 'Участник пропустил разметку' : 'Разметка ещё не выполнена') }}</p>
           </section>
           <form v-if="review" class="research-card research-form" @submit.prevent="saveReview">
-            <h2>Проверка эталона</h2><p class="muted">Сверьте текст с фотографией. Ответы участника и результат алгоритма скрыты до отдельного раскрытия.</p>
-            <label>Статус<select v-model="review.status"><option v-for="(name,key) in validationNames" :key="key" :value="key">{{ name }}</option></select></label>
-            <label>Подтверждённый текст состава<textarea v-model="review.verified_label_text" maxlength="30000"></textarea></label>
-            <label>Все эталонные E-коды через запятую<input v-model="codes" placeholder="E202, E211"></label>
-            <p class="muted">Укажите и добавки, написанные на этикетке синонимами. Пустой список допустим, если E-добавок действительно нет.</p>
+            <h2>Проверка эталона</h2>
+            <template v-if="personalValidation">
+              <p class="muted">Проверьте каждую добавку из профиля на момент эксперимента по исходной фотографии, включая альтернативные названия. Не раскрывайте автоматический результат до сохранения эталона.</p>
+              <p v-if="legacyReview" class="research-note">Есть исторический эталон ({{ validationNames[review.status] }}). Он сохранён, но персональные ответы ещё не перепроверены. Выберите их заново по фото.</p>
+              <p v-else-if="review.personal_e_answers" class="muted">Сохранённый статус: {{ validationNames[review.status] }}</p>
+              <p v-if="!personalCodes.length" class="research-note">В снимке профиля нет персональных E-кодов. Персональный эталон недоступен.</p>
+              <ResearchAnswers v-model="personalAnswers" :codes="personalCodes" :disabled="busy" />
+              <p aria-live="polite">Проверено {{ answeredCount }} из {{ personalCodes.length }}. Статус при сохранении: {{ validationNames[proposedStatus] }}.</p>
+              <p v-if="!['completed', 'aborted'].includes(detail.stage)" class="muted">Сохранение доступно после завершения проверки участником.</p>
+              <p v-else-if="!detail.photos.length" class="muted">Без исходного фото можно сохранить только неопределённые ответы.</p>
+              <label>Подтверждённый текст состава (необязательно)<textarea v-model="review.verified_label_text" maxlength="30000"></textarea></label>
+            </template>
+            <template v-else>
+              <p class="muted">Сверьте текст с фотографией. Ответы участника и результат алгоритма скрыты до отдельного раскрытия.</p>
+              <label>Статус<select v-model="review.status"><option v-for="(name,key) in validationNames" :key="key" :value="key">{{ name }}</option></select></label>
+              <label>Подтверждённый текст состава<textarea v-model="review.verified_label_text" maxlength="30000"></textarea></label>
+              <label>Все эталонные E-коды через запятую<input v-model="codes" placeholder="E202, E211"></label>
+              <p class="muted">Укажите и добавки, написанные на этикетке синонимами. Пустой список допустим, если E-добавок действительно нет.</p>
+            </template>
             <label>Комментарий<textarea v-model="review.comment" maxlength="10000"></textarea></label>
-            <button class="research-primary" :disabled="busy">Сохранить эталон</button>
+            <button class="research-primary" :disabled="busy || !canSaveReview">Сохранить эталон</button>
             <small v-if="review.reviewer_id">Проверяющий: {{ review.reviewer_id }} · {{ new Date(review.updated_at).toLocaleString('ru') }}</small>
           </form>
         </div>
@@ -173,7 +204,7 @@ onMounted(initialize);
           <label class="research-check"><input v-model="errorsOnly" type="checkbox">Только с итоговыми ошибками или прерываниями</label><button :disabled="busy">Применить фильтры</button>
         </form>
         <p>Найдено проверок: {{ total }}</p>
-        <button v-for="row in rows" :key="row.id" class="research-card research-choice" style="width:100%" :disabled="busy" @click="openRun(row.id)"><strong>{{ row.case_title }}</strong><span>{{ row.study_title }} · {{ stageNames[row.stage] }} · {{ validationNames[row.validation_status || 'unreviewed'] }}</span><small>Участник P-{{ String(row.participant_number).padStart(6,"0") }} · {{ new Date(row.created_at).toLocaleString('ru') }} · Фото: {{ row.photo_count }}</small></button>
+        <button v-for="row in rows" :key="row.id" class="research-card research-choice" style="width:100%" :disabled="busy" @click="openRun(row.id)"><strong>{{ row.case_title }}</strong><span>{{ row.study_title }} · {{ stageNames[row.stage] }} · {{ validationNames[row.validation_status || 'unreviewed'] }}{{ row.legacy_validation ? ' · исторический эталон; нужна перепроверка' : '' }}</span><small>Участник P-{{ String(row.participant_number).padStart(6,"0") }} · {{ new Date(row.created_at).toLocaleString('ru') }} · Фото: {{ row.photo_count }}</small></button>
         <div class="research-actions"><button :disabled="busy || offset === 0" @click="offset -= 30; task(() => loadRows(false))">Предыдущие</button><span>{{ total ? offset + 1 : 0 }}–{{ Math.min(offset + 30, total) }} из {{ total }}</span><button :disabled="busy || offset + 30 >= total" @click="offset += 30; task(() => loadRows(false))">Следующие</button></div>
         <section class="research-card"><h2>Выгрузка по выбранным фильтрам</h2><p>ZIP: CSV, Excel, полные данные JSON и список фотографий. Итоговые метрики рассчитываются после выгрузки.</p><label class="research-check"><input v-model="includePhotos" type="checkbox">Включить исходные фотографии</label><button class="research-primary" :disabled="busy" @click="exportData">Скачать архив</button></section>
       </template>
