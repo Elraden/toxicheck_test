@@ -1,3 +1,16 @@
+{
+    log {
+        format filter {
+            wrap json
+            fields {
+                request>uri query {
+                    delete ids
+                }
+            }
+        }
+    }
+}
+
 {$SITE_ADDRESS} {
     encode zstd gzip
     header X-Content-Type-Options nosniff
