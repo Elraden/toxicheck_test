@@ -57,3 +57,26 @@ class CatalogPrivacyTests(unittest.TestCase):
         self.assertEqual(result.status_code, 500)
         self.assertNotIn(MARKER, '\n'.join(logs.output))
         self.assertIn('RuntimeError', '\n'.join(logs.output))
+
+    def test_httpx_logs_do_not_expose_ids(self):
+        with self.assertLogs('httpx', level='INFO') as logs:
+            with TestClient(self.app) as client:
+                success = client.get(PATH, params={'ids': MARKER})
+                invalid = client.get(PATH, params=[('ids', MARKER)] * 101)
+                invalid_post = client.post(PATH, json={'ids': [{'private': MARKER}]})
+                post = client.post(PATH, json={'ids': [MARKER]})
+                self.session.execute.side_effect = RuntimeError(MARKER)
+                failed = client.post(PATH, json={'ids': [MARKER]})
+        self.assertEqual([r.status_code for r in (success, invalid, invalid_post, post, failed)],
+                         [200, 422, 422, 200, 500])
+        output = '\n'.join(logs.output)
+        self.assertNotIn(MARKER, output)
+        for status in (200, 422, 500):
+            self.assertIn(f'{PATH} "HTTP/1.1 {status}', output)
+
+    def test_httpx_unrelated_logs_unchanged(self):
+        logger = logging.getLogger('httpx')
+        url = 'http://testserver/api/other?example=visible'
+        with self.assertLogs(logger, level='INFO') as logs:
+            logger.info('HTTP Request: %s %s "%s %d %s"', 'GET', url, 'HTTP/1.1', 200, 'OK')
+        self.assertIn(url, logs.output[0])
