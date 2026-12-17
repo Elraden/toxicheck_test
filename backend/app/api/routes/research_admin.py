@@ -87,6 +87,8 @@ async def runs(query=Depends(query_filters), offset: int = Query(0, ge=0), limit
         total = await db.scalar(text('SELECT count(*) FROM research.runs r JOIN research.validations v ON v.run_id=r.id WHERE ' + where), params)
         rows = (await db.execute(text('''SELECT r.id,r.study_id,r.participant_id,r.case_id,r.scenario,r.stage,r.created_at,
             r.manual_duration_ms,r.app_duration_ms,r.labeling_status,c.title AS case_title,s.title AS study_title,v.status AS validation_status,
+            (r.scenario='comparison' AND v.personal_e_answers IS NULL AND
+                (v.revision>0 OR v.status<>'unreviewed' OR v.ground_truth_e_codes<>'[]'::jsonb)) AS legacy_validation,
             (SELECT participant_number FROM research.participants WHERE id=r.participant_id) AS participant_number,
             CASE WHEN (''' + FINAL_PHOTO + ''') IS NULL THEN 0 ELSE 1 END AS photo_count
             FROM research.runs r JOIN research.validations v ON v.run_id=r.id

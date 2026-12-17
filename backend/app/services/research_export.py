@@ -8,6 +8,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from app.services.research_storage import photo_path
 from app.services.research_final import final_projection, final_attempt
+from app.services.research_validation import canonical_code, canonical_set, personal_truth, validation_source
 
 
 def cell(value):
@@ -35,10 +36,13 @@ def protocol_rows(run):
     """One final record per started or explicitly skipped method; one E-pair per method."""
     identity={k:run.get(k) for k in ('participant_id','participant_number','study_id','case_id','protocol_version')}
     identity['research_run_id']=run['id']
-    codes=[item['e_code'] for item in run.get('exclusions',[])]
+    codes=list(dict.fromkeys(item['e_code'] for item in run.get('exclusions',[])))
     validation=run.get('validation') or {}
-    confirmed=validation.get('status')=='confirmed'
-    truth=set(validation.get('ground_truth_e_codes') or [])
+    truth=personal_truth(codes, validation)
+    source=validation_source(validation)
+    # Full legacy lists remain lossless in the validation record, not the personal check projection.
+    ground_truth=(validation.get('ground_truth_e_codes') if run.get('scenario')=='ocr_quality'
+                  else [code for code in codes if truth[code] is True])
     projected=final_projection(run)
     photo_id=projected['photos'][0]['id'] if projected['photos'] else None
     checks,pairs=[],[]
@@ -65,7 +69,8 @@ def protocol_rows(run):
         raw_detected=result.get('app_detected_e_codes')
         if raw_detected is None and analysis:
             raw_detected=sorted({m['code'].upper() for m in analysis.get('matched',[]) if m.get('code')})
-        detected=set(raw_detected or []) & set(codes) if delivered else set()
+        canonical_detected=canonical_set(raw_detected or [])
+        detected={code for code in codes if canonical_code(code) in canonical_detected} if delivered else set()
         found=a.get('product_found')
         available=a.get('ingredients_available')
         if method=='barcode' and found is None: found=result.get('productFound')
@@ -89,27 +94,30 @@ def protocol_rows(run):
             'normalized_ingredients':analysis.get('tokens'),'app_detected_e_codes':raw_detected if delivered else None,
             'matched_restrictions':sorted(detected) if delivered else None,'photo_id':photo_id,
             'app_version':a.get('app_version'),'pipeline_version':a.get('pipeline_version'),'catalog_version':a.get('catalog_version'),
-            'verified_label_text':validation.get('verified_label_text'),'ground_truth_e_codes':validation.get('ground_truth_e_codes'),
-            'validation_status':validation.get('status')})
+            'verified_label_text':validation.get('verified_label_text'),'ground_truth_e_codes':ground_truth,
+            'validation_status':validation.get('status'),'validation_source':source})
         if method=='manual': continue
         for code in codes:
-            actual=code in truth if confirmed else None
+            actual=truth[code]
+            pair_confirmed=actual is not None
             predicted=code in detected if success else None
             outcome=None
-            if confirmed and success:
+            if pair_confirmed and success:
                 outcome=('TP' if predicted else 'FN') if actual else ('FP' if predicted else 'TN')
-            elif confirmed and technical_failure and actual:
+            elif pair_confirmed and technical_failure and actual:
                 outcome='FN'
                 predicted=False
             pairs.append({**identity,'run_id':run['id'],'method':method,'e_code':code,
                 'ground_truth_present':actual,'detected':predicted,'classification':outcome,
-                'validation_status':validation.get('status'),'completed_check':success,
-                'include_primary':confirmed and success,
-                'include_supplementary':confirmed and (success or (technical_failure and actual))})
+                'validation_status':validation.get('status'),'validation_source':source,
+                'personal_e_answer':(validation.get('personal_e_answers') or {}).get(code),
+                'completed_check':success,
+                'include_primary':pair_confirmed and success,
+                'include_supplementary':pair_confirmed and (success or (technical_failure and actual))})
     case={**identity,'case_title':run.get('case_title'),'selected_e_codes':codes,
         'photo_ids':[p.get('id') for p in projected['photos']],
-        'verified_label_text':validation.get('verified_label_text'),'ground_truth_e_codes':validation.get('ground_truth_e_codes'),
-        'validation_status':validation.get('status'),'user_label_text':run.get('user_label_text')}
+        'verified_label_text':validation.get('verified_label_text'),'ground_truth_e_codes':ground_truth,
+        'validation_status':validation.get('status'),'validation_source':source,'user_label_text':run.get('user_label_text')}
     return checks,pairs,case
 
 
@@ -135,7 +143,7 @@ def sheets(details):
             rated.add(rating['participant_id'])
             output['satisfaction'].append({'participant_number':run.get('participant_number'),'csi_score':rating['score'],**rating})
         if run['validation']:
-            output['validations'].append(run['validation'])
+            output['validations'].append({**run['validation'], 'validation_source': validation_source(run['validation'])})
     return output
 
 
@@ -186,7 +194,10 @@ def write_export(target: Path, details: list, photos: list, include_photos: bool
         archive.writestr('README.txt', 'UTF-8 CSV; data.json хранит полные значения без ограничений Excel.\n'
             'NULL времени означает отсутствие замера, а не нулевое время.\n'
             'Barcode: client_e2e_ms — исторический замер от начала попытки; app_e2e_ms — новый замер от декодирования до отображения успешного персонализированного анализа; client_detection_ms — от начала попытки до декодирования; failure_response_ms — от начала попытки до отображения неуспешного результата. Не объединять эти метрики.\n'
-            'Recall/Precision рассчитываются вне приложения по подтверждённым эталонам; e_detections.csv содержит пары и флаги включения.\n'
+            'Recall/Precision рассчитываются вне приложения по подтверждённым E-парам; e_detections.csv содержит пары и флаги включения.\n'
+            'personal_e_answer — независимый ответ разметчика; неопределенные и неподтвержденные пары исключаются, независимо от статуса остальных E-кодов.\n'
+            'validation_source: personal_review — новая поэлементная разметка; legacy — исторический эталон, не перепроверенный автоматически; unreviewed — нет эталона. Исторический confirmed сравнивается только по кодам профиля. Полные исходные списки сохранены в validations.csv/data.json, при перепроверке — в legacy_ground_truth_e_codes.\n'
+            'Коды сопоставляются после канонизации, без автоматического наследования между родительскими и дочерними кодами.\n'
             'checks.csv: одна итоговая запись на метод; повторы включены только в UTCT. Неуспешные, прерванные, пропущенные и незавершенные проверки не включаются в медианы успешных проверок.\n'
             'Основной расчет качества: include_primary (одна пара продукт × E-код на метод по принятому итоговому успешному результату). Дополнительный расчет: include_supplementary (основные пары и FN итоговых неуспешных технических проверок с подтвержденным эталоном). Промежуточные попытки не экспортируются.\n'
             'Отсутствие продукта/состава в OFF учитывается в доле неуспешных проверок отдельно от технических сбоев; в дополнительный расчет качества входят только технические сбои с подтвержденным эталоном.\n'

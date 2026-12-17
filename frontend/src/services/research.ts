@@ -12,7 +12,7 @@ export type Attempt = {
   result?: { raw_ingredient_text: string | null; ingredients_text: string | null; analysis: IngredientAnalysis | null;
     app_detected_e_codes: string[]; matched_restrictions: string[] } | null;
 };
-export type Validation = { revision: number; status: string; verified_label_text: string; ground_truth_e_codes: string[]; comment: string; reviewer_id: string | null; updated_at: string };
+export type Validation = { revision: number; status: string; verified_label_text: string; ground_truth_e_codes: string[]; personal_e_answers?: Answers | null; legacy_ground_truth_e_codes?: string[] | null; comment: string; reviewer_id: string | null; updated_at: string };
 export type BarcodeAttempt = {id:string;status:string;barcode:string|null;error:string|null;detection_ms:number|null;lookup_ms:number|null;total_ms:number|null;displayed_at?:string|null;client_e2e_ms?:number|null;client_detection_ms?:number|null;app_e2e_ms?:number|null;failure_response_ms?:number|null;result?:{productName?:string;message?:string;ingredientsText?:string;matched_restrictions?:string[]|null;analysis?:IngredientAnalysis}|null};
 export type ResearchRun = {
   participant_number?:number;enrollment_id?:string|null;barcode_required?:boolean;barcode_started_at?:string|null;barcode_duration_ms?:number|null;barcode_attempts?:BarcodeAttempt[];
@@ -28,7 +28,7 @@ export type ResearchRun = {
   case_title?: string; study_title?: string;
 };
 export type RunSummary = Pick<ResearchRun, 'id' | 'stage' | 'scenario' | 'created_at'> & {
-  title?: string; case_title?: string; study_title: string; participant_number?:number; participant_id?: string; case_id?: string; validation_status?: string; photo_count?: number;
+  title?: string; case_title?: string; study_title: string; participant_number?:number; participant_id?: string; case_id?: string; validation_status?: string; legacy_validation?: boolean; photo_count?: number;
 };
 
 export async function researchWrite<T>(path: string, body: unknown = {}, admin = false, method = 'POST'): Promise<T> {

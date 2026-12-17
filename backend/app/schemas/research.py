@@ -64,7 +64,8 @@ class DisplayInput(Payload):
 
 class ValidationInput(Payload):
     revision: int = Field(ge=0)
-    status: Literal['unreviewed', 'confirmed', 'clarification', 'unverifiable']
+    status: Literal['unreviewed', 'confirmed', 'clarification', 'unverifiable'] | None = None
+    personal_e_answers: dict[str, Literal['present', 'absent', 'unknown']] | None = Field(default=None, max_length=100)
     verified_label_text: str = Field(default='', max_length=30000)
     ground_truth_e_codes: list[str] = Field(default_factory=list, max_length=2000)
     comment: str = Field(default='', max_length=10000)

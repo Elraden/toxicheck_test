@@ -179,7 +179,7 @@ class ResearchDatabaseTests(unittest.IsolatedAsyncioTestCase):
                     hidden = (await client.get(admin_url)).json()
                     self.assertNotIn('result', hidden['attempts'][0])
                     self.assertNotIn('manual_answers', hidden)
-                    validation = {'revision': 0, 'status': 'confirmed', 'verified_label_text': 'E202, вода', 'ground_truth_e_codes': ['Е 202'], 'comment': 'Проверено по фото'}
+                    validation = {'revision': 0, 'personal_e_answers': {'E202': 'present'}, 'verified_label_text': 'E202, вода', 'comment': 'Проверено по фото'}
                     self.assertEqual((await client.put(admin_url + '/validation', headers=headers, json=validation)).status_code, 403)
                     saved = await client.put(admin_url + '/validation', headers=admin_headers, json=validation)
                     self.assertEqual(saved.status_code, 200, saved.text)
