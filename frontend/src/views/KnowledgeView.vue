@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { saveCatalogScroll, takeCatalogScroll, navigationEpoch } from '@/navigationContext';
+import BottomSheet from '@/components/ui/BottomSheet.vue';
 import SystemState from '@/components/ui/SystemState.vue';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
@@ -13,6 +14,8 @@ const router = useRouter();
 const query = ref('');
 const kind = ref('all');
 const status = ref('all');
+const filtersOpen = ref(false);
+watch(() => route.fullPath, () => { filtersOpen.value = false; });
 const { items, total, loading, error, sentinel, hasMore, loadMore } = useLazyIngredients(query, kind, status);
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -80,10 +83,12 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
         <input v-model="query" type="search" maxlength="200" placeholder="Название или E-код" aria-label="Поиск ингредиентов" @input="search">
         <button v-if="query" class="icon-button" type="button" aria-label="Очистить поиск" title="Очистить поиск" @click="query = ''; search()"><X /></button>
       </form>
+      <button class="text-button" type="button" @click="filtersOpen = true">Фильтры</button>
+      <BottomSheet v-if="filtersOpen" title="Фильтры каталога" @close="kind = String(route.query.kind || 'all'); status = String(route.query.status || 'all'); filtersOpen = false">
       <div class="catalog-filters">
         <div class="catalog-filter">
         <label for="ingredient-kind">Ингредиенты</label>
-        <select id="ingredient-kind" v-model="kind" @change="navigate()">
+        <select id="ingredient-kind" v-model="kind">
           <option value="all">Все</option>
           <option value="additives">Е-добавки</option>
           <option value="foods">Без E-кода</option>
@@ -91,7 +96,7 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
         </div>
         <div class="catalog-filter">
           <label for="ingredient-status">Статус</label>
-          <select id="ingredient-status" v-model="status" @change="navigate()">
+          <select id="ingredient-status" v-model="status">
             <option value="all">Все статусы</option>
             <option value="neutral">Нет предупреждений</option>
             <option value="attention">Внимание</option>
@@ -100,6 +105,8 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
           </select>
         </div>
       </div>
+      <button class="text-button" type="button" @click="navigate(); filtersOpen = false">Применить</button>
+      </BottomSheet>
         <button v-if="query || kind !== 'all' || status !== 'all'" type="button" class="text-button" @click="query = ''; kind = 'all'; status = 'all'; navigate()">Сбросить фильтры</button>
         <p v-if="total !== null" class="catalog-count" role="status">Найдено: {{ total }}</p>
         <SystemState v-if="!loading && !error && total === 0" kind="empty" message="Ингредиенты не найдены" />
@@ -111,7 +118,7 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
                 <h2>{{ item.name }}</h2>
                 <p v-if="item.category" class="catalog-category">{{ item.category }}</p>
                 <IngredientSafetyBadge :severity="item.severity" />
-                <span v-if="preferencesLoaded && personalExclusions.includes(item.id)" class="catalog-personal">Личное исключение</span>
+                <span v-if="preferencesLoaded && personalExclusions.includes(item.id)" class="catalog-personal"><span aria-hidden="true">⊘ </span>Личное исключение</span>
               </div>
               <ChevronRight aria-hidden="true" />
             </RouterLink>
@@ -161,6 +168,6 @@ h1 { font: var(--tc-font-large-title); overflow-wrap: anywhere; }
 :is(button, a, select):focus-visible { outline: 2px solid var(--tc-focus); outline-offset: 3px; }
 .text-button { min-height: var(--tc-touch); }
 @media (min-width: 600px) { .catalog-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.catalog-personal { display: block; color: var(--tc-danger, #b91c1c); font-weight: 600; overflow-wrap: anywhere; }
+.catalog-personal { display: block; color: var(--tc-restricted); font-weight: 600; overflow-wrap: anywhere; }
 .catalog-item__body { min-width: 0; overflow-wrap: anywhere; }
 </style>
