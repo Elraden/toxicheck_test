@@ -479,18 +479,19 @@ onBeforeUnmount(() => {
         Результат проверки
       </h1>
 
-      <button type="button" class="result-header__button" aria-label="Сохранить">
+      <button type="button" class="result-header__button" disabled aria-label="Сохранение пока недоступно">
         <Bookmark aria-hidden="true" />
       </button>
     </header>
 
     <main class="result-content">
-      <div v-if="isLoading" class="result-state">
+      <div v-if="isLoading" class="result-state" role="status">
         Загружаем результат...
       </div>
 
-      <div v-else-if="loadError" class="result-state result-state--error">
+      <div v-else-if="loadError" class="result-state result-state--error" role="alert">
         {{ loadError }}
+        <button type="button" class="risk-card__details" @click="ensureProductLoaded">Повторить загрузку</button>
       </div>
 
       <div v-else-if="!product" class="result-state">
@@ -695,7 +696,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .result-screen {
   min-height: calc(100dvh - 72px);
-  background-color: #f6f8f7;
+  background-color: var(--tc-canvas);
 }
 
 .result-header {
@@ -703,23 +704,23 @@ onBeforeUnmount(() => {
   top: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: 40px 1fr 40px;
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
   align-items: center;
   gap: 8px;
   min-height: 56px;
   padding: 8px 16px;
-  border-bottom: 1px solid #dfe6e3;
-  background-color: #ffffff;
+  border-bottom: 1px solid var(--tc-subtle-border);
+  background-color: var(--tc-card);
 }
 
 .result-header__button {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
   border: 0;
   border-radius: 8px;
-  color: #17201d;
+  color: var(--tc-text);
   background: transparent;
   cursor: pointer;
 }
@@ -733,7 +734,7 @@ onBeforeUnmount(() => {
 .result-header__title {
   overflow-wrap: anywhere;
   margin: 0;
-  color: #0d1714;
+  color: var(--tc-text);
   font-size: 18px;
   line-height: 1.2;
 }
@@ -747,17 +748,17 @@ onBeforeUnmount(() => {
 
 .result-state {
   padding: 18px;
-  border: 1px solid #dfe6e3;
+  border: 1px solid var(--tc-subtle-border);
   border-radius: 12px;
-  color: #66736e;
-  background-color: #ffffff;
+  color: var(--tc-secondary);
+  background-color: var(--tc-card);
   text-align: center;
 }
 
 .result-state--error {
-  color: #b42318;
-  border-color: #f3b7ae;
-  background-color: #fff4f2;
+  color: var(--tc-restricted);
+  border-color: var(--tc-restricted);
+  background-color: var(--tc-card);
 }
 
 .product-card,
@@ -765,9 +766,9 @@ onBeforeUnmount(() => {
 .ocr-debug,
 .ingredient-card,
 .composition__empty {
-  border: 1px solid #dfe6e3;
+  border: 1px solid var(--tc-subtle-border);
   border-radius: 12px;
-  background-color: #ffffff;
+  background-color: var(--tc-card);
 }
 
 .product-card {
@@ -776,14 +777,13 @@ onBeforeUnmount(() => {
 
 .product-card__title {
   margin: 0 0 8px;
-  color: #0d1714;
-  font-size: 16px;
-  line-height: 1.3;
+  color: var(--tc-text);
+  font: var(--tc-font-headline);
 }
 
 .product-card__meta {
   margin: 0;
-  color: #66736e;
+  color: var(--tc-secondary);
   font-size: 12px;
   line-height: 1.4;
 }
@@ -802,7 +802,7 @@ onBeforeUnmount(() => {
 
 .ocr-debug__title {
   margin: 0;
-  color: #0d1714;
+  color: var(--tc-text);
   font-size: 14px;
   line-height: 1.3;
 }
@@ -811,8 +811,8 @@ onBeforeUnmount(() => {
   max-width: 120px;
   padding: 5px 9px;
   border-radius: 999px;
-  color: #66736e;
-  background-color: #eef4f1;
+  color: var(--tc-secondary);
+  background-color: var(--tc-elevated);
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
@@ -830,18 +830,18 @@ onBeforeUnmount(() => {
   min-width: 0;
   padding: 10px;
   border-radius: 8px;
-  background-color: #f6f8f7;
+  background-color: var(--tc-canvas);
 }
 
 .ocr-debug__meta dt {
   margin: 0 0 4px;
-  color: #6f7d78;
+  color: var(--tc-secondary);
   font-size: 11px;
 }
 
 .ocr-debug__meta dd {
   margin: 0;
-  color: #0d1714;
+  color: var(--tc-text);
   font-size: 13px;
   font-weight: 700;
 }
@@ -852,7 +852,7 @@ onBeforeUnmount(() => {
 
 .ocr-debug__block h3 {
   margin: 0 0 6px;
-  color: #24302c;
+  color: var(--tc-text);
   font-size: 12px;
   line-height: 1.3;
 }
@@ -877,24 +877,24 @@ onBeforeUnmount(() => {
 }
 
 .risk-card--neutral {
-  border-color: #9bdcc2;
-  background-color: #effaf6;
+  border-color: var(--tc-positive);
+  background-color: var(--tc-card);
 }
 
 .risk-card--warning {
-  border-color: #facb7a;
-  background-color: #fff8e8;
+  border-color: var(--tc-caution);
+  background-color: var(--tc-card);
 }
 
 .risk-card__title {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #ff9900;
+  color: var(--tc-caution);
 }
 
 .risk-card--neutral .risk-card__title {
-  color: #20b883;
+  color: var(--tc-positive);
 }
 
 .risk-card__title svg {
@@ -912,7 +912,7 @@ onBeforeUnmount(() => {
 
 .risk-card__text {
   margin: 14px 0;
-  color: #24302c;
+  color: var(--tc-text);
   font-size: 14px;
   line-height: 1.55;
 }
@@ -921,9 +921,9 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
+  min-height: 48px;
   border: 0;
-  color: #20b883;
+  color: var(--tc-positive);
   background: transparent;
   font: inherit;
   font-size: 13px;
@@ -941,16 +941,16 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 5px;
   padding: 14px;
-  border: 1px solid #d5e5dd;
+  border: 1px solid var(--tc-subtle-border);
   border-radius: 14px;
-  background: #fff;
+  background: var(--tc-card);
   font-size: 13px;
   line-height: 1.45;
-  color: #46534e;
+  color: var(--tc-secondary);
 }
-.scan-coverage strong { color: #17201d; font-size: 15px; }
-.scan-coverage a { color: #86510b; font-weight: 600; }
-.composition--possible > summary { color: #86510b; }
+.scan-coverage strong { color: var(--tc-text); font-size: 15px; }
+.scan-coverage a { color: var(--tc-caution); font-weight: 600; }
+.composition--possible > summary { color: var(--tc-caution); }
 .composition {
   display: flex;
   flex-direction: column;
@@ -959,7 +959,7 @@ onBeforeUnmount(() => {
 
 .composition__title {
   margin: 0;
-  color: #0d1714;
+  color: var(--tc-text);
   font-size: 14px;
   line-height: 1.3;
 }
@@ -983,7 +983,7 @@ onBeforeUnmount(() => {
 .ingredient-card__link { color: inherit; text-decoration: none; }
 .ingredient-card__link::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }
 .ingredient-card__link:focus-visible { outline: none; }
-.ingredient-card__link:focus-visible::after { outline: 2px solid #25a777; outline-offset: 2px; }
+.ingredient-card__link:focus-visible::after { outline: 2px solid var(--tc-focus); outline-offset: 2px; }
 .ingredient-card__link .ingredient-card__arrow { position: absolute; right: 10px; top: 16px; }
 .ingredient-evidence { position: relative; z-index: 1; }
 
@@ -994,14 +994,14 @@ onBeforeUnmount(() => {
 .ingredient-card__name {
   display: inline;
   margin: 0;
-  color: #0d1714;
+  color: var(--tc-text);
   font-size: 14px;
   line-height: 1.35;
 }
 
 .ingredient-card__code {
   margin-left: 6px;
-  color: #6f7d78;
+  color: var(--tc-secondary);
   font-size: 11px;
   white-space: nowrap;
 }
@@ -1017,31 +1017,31 @@ onBeforeUnmount(() => {
 }
 
 .ingredient-card__badge--neutral {
-  color: #6f7d78;
-  background-color: #eef4f1;
+  color: var(--tc-secondary);
+  background-color: var(--tc-elevated);
 }
 
 .ingredient-card__badge--warning {
-  color: #ff9900;
-  background-color: #fff1d6;
+  color: var(--tc-caution);
+  background-color: var(--tc-card);
 }
 
 .ingredient-card__badge--avoid {
-  color: #ef4444;
-  background-color: #ffe9e8;
+  color: var(--tc-restricted);
+  background-color: var(--tc-card);
 }
 
 .ingredient-card__arrow {
   justify-self: end;
   width: 18px;
   height: 18px;
-  color: #9ca8a4;
+  color: var(--tc-secondary);
   stroke-width: 2.2;
 }
 
 .composition__empty {
   padding: 16px;
-  color: #66736e;
+  color: var(--tc-secondary);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -1067,25 +1067,32 @@ onBeforeUnmount(() => {
 }
 .ingredient-evidence { grid-column: 1 / -1; min-width: 0; font-size: 13px; line-height: 1.5; }
 .ingredient-evidence[open] { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; }
-.ingredient-evidence summary { cursor: pointer; color: #16875f; padding: 8px 0; }
-.ingredient-evidence__rule { border-top: 1px solid #dfe6e3; padding: 8px 0; }
+.ingredient-evidence summary { cursor: pointer; color: var(--tc-brand); padding: 8px 0; }
+.ingredient-evidence__rule { border-top: 1px solid var(--tc-subtle-border); padding: 8px 0; }
 .ingredient-evidence h4 { margin: 4px 0; font-size: 13px; }
 .ingredient-evidence p { margin: 8px 0; }
-.ingredient-evidence a { color: #167759; }
-.ingredient-evidence small { display: block; color: #66736e; }
+.ingredient-evidence a { color: var(--tc-brand); }
+.ingredient-evidence small { display: block; color: var(--tc-secondary); }
 .ingredient-evidence, .product-card, .ingredient-card__name, .ocr-debug__meta dd { overflow-wrap: anywhere; }
-.ingredient-card__badge--unknown { color: #53616a; background: #edf0f2; }
-.risk-card--unknown { background: #f0f3f5; border-color: #cdd5da; }
-.risk-card--unknown .risk-card__title { color: #53616a; }
+.ingredient-card__badge--unknown { color: var(--tc-secondary); background: var(--tc-elevated); }
+.risk-card--unknown { background: var(--tc-elevated); border-color: var(--tc-subtle-border); }
+.risk-card--unknown .risk-card__title { color: var(--tc-secondary); }
 .verdict-reasons { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.result-content { max-width: 960px; margin-inline: auto; }
+.result-header__button:disabled { opacity: .5; cursor: not-allowed; }
+.ingredient-card__badge { border: 1px solid currentColor; }
+.ingredient-card__badge--neutral { color: var(--tc-positive); }
+.risk-card__details { color: var(--tc-brand); }
+summary { min-height: 48px; padding-block: 12px; }
+.composition--excluded > summary { font-weight: 700; }
 </style>
 
 <style scoped>
-.risk-card--avoid { border-color: #ef9caa; background: #fff0f2; }
-.risk-card--avoid .risk-card__title { color: #b42332; }
+.risk-card--avoid { border-color: var(--tc-restricted); background: var(--tc-card); }
+.risk-card--avoid .risk-card__title { color: var(--tc-restricted); }
 .risk-card__text { overflow-wrap: anywhere; }
-.correction-saved { color: #176c56; font-size: 13px; }
-.composition--excluded > summary { color: #a52639; }
+.correction-saved { color: var(--tc-positive); font-size: 13px; }
+.composition--excluded > summary { color: var(--tc-restricted); }
 summary { cursor: pointer; }
 .label-photo img { display: block; max-width: 100%; max-height: 480px; object-fit: contain; margin-top: 12px; }
 </style>
