@@ -78,7 +78,7 @@ class DiagnosticContractTests(unittest.TestCase):
         self.read.assert_any_await("synthetic-admin", "admin")
 
     def test_diag_006_capture_source(self):
-        for source in ("browser_camera", "native_camera"):
+        for source in ("browser_camera", "native_camera", "gallery"):
             with self.subTest(source=source):
                 response = self.request(source)
                 self.assertEqual(response.status_code, 200)
@@ -94,6 +94,28 @@ class DiagnosticContractTests(unittest.TestCase):
         self.assertEqual(data["tokens"], ["noise"])
         self.assertIsNone(data["analysis"])
         self.assertEqual(data["flaggedHazards"], [])
+
+    def test_diag_007_success_evidence(self):
+        from app.schemas.analysis import AnalyzeIngredientsResponse, ProductVerdict
+        analysis = AnalyzeIngredientsResponse(
+            verdict=ProductVerdict(level="unknown", risk_score=0,
+                                   title="Synthetic", description="Synthetic"),
+            matched=[], unmatched=["вода"], tokens=["вода"])
+        self.ocr.return_value = OcrResult(status="success", rawText="Состав: вода",
+                                          compositionText="вода", allergensText="арахис",
+                                          requestId="synthetic-success", **TECH)
+        with patch("app.api.routes.scan.process_ocr_result", new_callable=AsyncMock,
+                   return_value=analysis):
+            response = self.request()
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(data["recognizedText"], "Состав: вода")
+        self.assertEqual(data["ingredientsText"], "вода")
+        self.assertEqual(data["allergensText"], "арахис")
+        self.assertEqual(data["requestId"], "synthetic-success")
+        self.assertEqual(data["tokens"], ["вода"])
+        self.assertEqual(data["analysis"]["unmatched"], ["вода"])
 
     def test_diag_010_identity_failure(self):
         self.client.cookies.set(cookie_name("admin"), "synthetic-admin")

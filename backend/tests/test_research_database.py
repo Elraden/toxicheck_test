@@ -139,11 +139,16 @@ class ResearchDatabaseTests(unittest.IsolatedAsyncioTestCase):
                     attempt_payload = {'id': str(uuid4()), 'photo_id': photo_payload['id'], 'capture_source': 'file',
                                        'prepared_image_base64': 'data:image/jpeg;base64,' + prepared_b64, 'rotation_quarter_turns': 1}
                     with patch('app.api.routes.research.OcrService.recognize_image', new_callable=AsyncMock,
-                               return_value=OcrResult(status='success', rawText='Состав: E202, вода', compositionText='E202, вода', processingTimeMs=10)) as ocr:
+                               return_value=OcrResult(status='success', rawText='Состав: E202, вода', compositionText='E202, вода', processingTimeMs=10, confidence=0.87, engineVersion='synthetic-test', queuedForReview=2)) as ocr:
                         response = await client.post(prefix + '/attempts', headers=headers, json=attempt_payload)
                         self.assertEqual(response.status_code, 200, response.text)
                         attempt = response.json()
                         self.assertEqual(attempt['status'], 'success', attempt)
+                        # DIAG-008: preserve research metrics independently of public OCR.
+                        self.assertEqual(attempt['result']['confidence'], 0.87)
+                        self.assertEqual(attempt['result']['ocr_processing_ms'], 10)
+                        self.assertEqual(attempt['result']['engine_version'], 'synthetic-test')
+                        self.assertEqual(attempt['result']['queued_for_review'], 2)
                         self.assertEqual(attempt['result']['matched_restrictions'], ['E202'])
                         self.assertTrue(attempt['catalog_version'].startswith('sha256:'))
                         self.assertTrue(attempt['pipeline_version'].endswith('+canvas-v1'))
@@ -155,6 +160,11 @@ class ResearchDatabaseTests(unittest.IsolatedAsyncioTestCase):
                         again = await client.post(prefix + '/attempts', headers=headers, json=attempt_payload)
                         self.assertEqual(again.json()['result'], attempt['result']); ocr.assert_awaited_once()
                     self.assertEqual((await other.post(prefix + '/attempts', headers=other_headers, json=attempt_payload)).status_code, 404)
+                    # DIAG-009: another guest cannot acknowledge or recover this attempt.
+                    self.assertEqual((await other.post(prefix + '/attempts/' + attempt['id'] + '/displayed',
+                                                       headers=other_headers, json={'app_e2e_ms': 1000})).status_code, 404)
+                    self.assertEqual((await other.post(prefix + '/attempts/' + attempt['id'] + '/recover',
+                                                       headers=other_headers, json={})).status_code, 404)
                     missing_display = await client.post(prefix + '/stage', headers=headers, json={'revision': run['revision'], 'action': 'finish_app', 'selected_attempt_id': attempt['id']})
                     self.assertEqual(missing_display.status_code, 422)
                     e2e = attempt['server_processing_ms'] + 100

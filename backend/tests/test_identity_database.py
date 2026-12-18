@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.api.identity_dependencies import cookie_name
 from app.core.config import settings
-from app.db.session import get_annotation_session, get_identity_session
+from app.db.session import get_annotation_session, get_identity_session, get_catalog_session
+from app.schemas.ocr import OcrResult
 from app.main import create_app
 from app.services.passwords import hasher
 
@@ -39,6 +40,7 @@ class IdentityDatabaseTests(unittest.IsolatedAsyncioTestCase):
                             yield session
                     app.dependency_overrides[get_identity_session] = identity_db
                     app.dependency_overrides[get_annotation_session] = annotation_db
+                    app.dependency_overrides[get_catalog_session] = annotation_db
                     code = str(await connection.scalar(text("SELECT id FROM catalog.ingredients WHERE e_code='E202' AND is_active")))
                     login = "test-" + uuid4().hex
                     password = secrets.token_urlsafe(24)
@@ -103,7 +105,31 @@ class IdentityDatabaseTests(unittest.IsolatedAsyncioTestCase):
                             other.cookies.set(cookie_name('admin'), admin_cookie)
                             self.assertEqual((await other.get('/api/admin/me')).status_code, 403, 'Revoked cookie must remain invalid')
 
-                            await client.post('/api/auth/admin/login', headers=headers, json={'login': login, 'password': password})
+                            # DIAG-004: actual revoked cookie, not a mocked identity decision.
+                            async def assert_public_diagnostics(browser):
+                                with patch('app.api.routes.scan.OcrService.recognize_image',
+                                           new_callable=AsyncMock,
+                                           return_value=OcrResult(status='needs_retake', rawText='noise',
+                                                                  confidence=0.2, processingTimeMs=10)), \
+                                     patch('app.api.routes.scan.process_ocr_result',
+                                           new_callable=AsyncMock, return_value=None):
+                                    scan = await browser.post('/api/scan/composition',
+                                                              json={'imageBase64': 'aW1hZ2U='})
+                                self.assertEqual(scan.status_code, 200, scan.text)
+                                for key in ('confidence', 'processingTimeMs', 'engineVersion',
+                                            'queuedForReview', 'reviewQueueStatus'):
+                                    self.assertNotIn(key, scan.json())
+                            await assert_public_diagnostics(other)
+                            # DIAG-003: actual expired admin session.
+                            login_response = await client.post('/api/auth/admin/login', headers=headers,
+                                                               json={'login': login, 'password': password})
+                            self.assertEqual(login_response.status_code, 200)
+                            await connection.execute(text("UPDATE public.user_sessions SET expires_at=now()-interval '1 second' WHERE user_id=:id"), {'id': admin_id})
+                            self.assertEqual((await client.get('/api/admin/me')).status_code, 403)
+                            await assert_public_diagnostics(client)
+                            login_response = await client.post('/api/auth/admin/login', headers=headers,
+                                                               json={'login': login, 'password': password})
+                            self.assertEqual(login_response.status_code, 200)
                             await connection.execute(text("UPDATE public.users SET role='user' WHERE id=:id"), {'id': admin_id})
                             self.assertEqual((await client.get('/api/admin/me')).status_code, 403)
                             await connection.execute(text("UPDATE public.users SET role='admin' WHERE id=:id"), {'id': admin_id})
