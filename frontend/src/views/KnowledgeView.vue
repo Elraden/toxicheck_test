@@ -15,6 +15,10 @@ const query = ref('');
 const kind = ref('all');
 const status = ref('all');
 const filtersOpen = ref(false);
+const draftKind = ref('all');
+const draftStatus = ref('all');
+function openFilters() { draftKind.value = kind.value; draftStatus.value = status.value; filtersOpen.value = true; }
+function applyFilters() { kind.value = draftKind.value; status.value = draftStatus.value; filtersOpen.value = false; navigate(); }
 watch(() => route.fullPath, () => { filtersOpen.value = false; });
 const { items, total, loading, error, sentinel, hasMore, loadMore } = useLazyIngredients(query, kind, status);
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -83,12 +87,12 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
         <input v-model="query" type="search" maxlength="200" placeholder="Название или E-код" aria-label="Поиск ингредиентов" @input="search">
         <button v-if="query" class="icon-button" type="button" aria-label="Очистить поиск" title="Очистить поиск" @click="query = ''; search()"><X /></button>
       </form>
-      <button class="text-button" type="button" @click="filtersOpen = true">Фильтры</button>
-      <BottomSheet v-if="filtersOpen" title="Фильтры каталога" @close="kind = String(route.query.kind || 'all'); status = String(route.query.status || 'all'); filtersOpen = false">
+      <button class="text-button" type="button" @click="openFilters">Фильтры</button>
+      <BottomSheet v-if="filtersOpen" title="Фильтры каталога" @close="filtersOpen = false">
       <div class="catalog-filters">
         <div class="catalog-filter">
         <label for="ingredient-kind">Ингредиенты</label>
-        <select id="ingredient-kind" v-model="kind">
+        <select id="ingredient-kind" v-model="draftKind">
           <option value="all">Все</option>
           <option value="additives">Е-добавки</option>
           <option value="foods">Без E-кода</option>
@@ -96,7 +100,7 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
         </div>
         <div class="catalog-filter">
           <label for="ingredient-status">Статус</label>
-          <select id="ingredient-status" v-model="status">
+          <select id="ingredient-status" v-model="draftStatus">
             <option value="all">Все статусы</option>
             <option value="neutral">Нет предупреждений</option>
             <option value="attention">Внимание</option>
@@ -105,7 +109,7 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
           </select>
         </div>
       </div>
-      <button class="text-button" type="button" @click="navigate(); filtersOpen = false">Применить</button>
+      <button class="text-button" type="button" @click="applyFilters">Применить</button>
       </BottomSheet>
         <button v-if="query || kind !== 'all' || status !== 'all'" type="button" class="text-button" @click="query = ''; kind = 'all'; status = 'all'; navigate()">Сбросить фильтры</button>
         <p v-if="total !== null" class="catalog-count" role="status">Найдено: {{ total }}</p>

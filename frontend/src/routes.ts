@@ -1,3 +1,5 @@
+import { watch } from "vue";
+import { browserSession } from "@/services/userSession";
 import { rememberNavigation, discardCatalogScroll } from "./navigationContext";
 import { createRouter, createWebHistory } from "vue-router";
 import SplashView from "./views/SplashView.vue";
@@ -124,3 +126,12 @@ export const router = createRouter({
 });
 
 router.afterEach((to, from, failure) => { if (!failure) rememberNavigation(to, from); });
+
+// Remove owner-specific catalog query from the active URL on identity change.
+watch(() => browserSession.value?.user?.id, (id, previous) => {
+  if (!previous || id === previous) return;
+  const current = router.currentRoute.value;
+  if (current.name === 'knowledge' || current.name === 'ingredient') {
+    void router.replace({ name: 'knowledge' });
+  }
+}, { flush: 'sync' });
