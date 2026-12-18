@@ -45,16 +45,17 @@ watch(() => route.query, () => {
   status.value = ['neutral', 'attention', 'restricted', 'unknown'].includes(String(route.query.status)) ? String(route.query.status) : 'all';
 }, { immediate: true });
 
+function catalogScrollKey() { return JSON.stringify([route.query.q ?? '', route.query.kind ?? '', route.query.status ?? '']); }
 let restoreTop = 0;
 let remainingPages = 12;
 let active = true;
 function cancelRestore() { restoreTop = 0; }
 function cancelOnKey(event: KeyboardEvent) { if (['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) cancelRestore(); }
 watch(navigationEpoch, cancelRestore, { flush: 'sync' });
-onBeforeRouteLeave(() => { cancelRestore(); saveCatalogScroll(route.query.q || route.query.kind || route.query.status ? 0 : window.scrollY); });
+onBeforeRouteLeave(() => { cancelRestore(); saveCatalogScroll(window.scrollY, catalogScrollKey()); });
 onMounted(() => {
   void loadPersonalPreferences().catch(() => {});
-  if (!route.query.q && !route.query.kind && !route.query.status) restoreTop = takeCatalogScroll();
+  restoreTop = takeCatalogScroll(catalogScrollKey());
   window.addEventListener('wheel', cancelRestore, { passive: true });
   window.addEventListener('touchstart', cancelRestore, { passive: true });
   window.addEventListener('pointerdown', cancelRestore, { passive: true });

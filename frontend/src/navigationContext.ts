@@ -13,17 +13,19 @@ export function catalogBackDestination(): RouteLocationRaw | undefined {
   return id ? { name: 'ingredient', params: { id } } : catalogRoot.value;
 }
 let catalogScroll = 0;
+let scrollKey = '';
 export const navigationEpoch = shallowRef(0);
 let filters: Record<string, string> = {};
 export function discardCatalogScroll(): void { catalogScroll = 0; navigationEpoch.value++; }
-export function saveCatalogScroll(top: number): void { if (browserSession.value && catalogOrigin) catalogScroll = Math.max(0, Math.min(100000, top)); }
-export function takeCatalogScroll(): number { const top = browserSession.value ? catalogScroll : 0; catalogScroll = 0; return top; }
+export function saveCatalogScroll(top: number, key: string): void { if (browserSession.value && catalogOrigin) { catalogScroll = Math.max(0, Math.min(100000, top)); scrollKey = key; } }
+export function takeCatalogScroll(key: string): number { const top = browserSession.value && scrollKey === key ? catalogScroll : 0; catalogScroll = 0; scrollKey = ''; return top; }
 export function resetNavigation(): void {
   catalogStack.length = 0;
   scanDestination.value = { name: 'scan' };
   catalogDestination.value = { name: 'knowledge' };
   catalogOrigin = false;
   catalogScroll = 0;
+  scrollKey = '';
   filters = {};
   catalogRoot.value = { name: 'knowledge' };
   navigationEpoch.value++;
