@@ -81,13 +81,38 @@ class IdentityDatabaseTests(unittest.IsolatedAsyncioTestCase):
                             repeated = await client.post('/api/preferences/me/import', headers=headers, json={'excludedIngredientIds': [code]})
                             self.assertEqual(repeated.json()['excludedIngredientIds'], [], 'Import must not resurrect a deleted exclusion')
 
-                            correction = {'requestId': str(uuid4()), 'ingredientsText': 'test-ocr-word', 'corrections': [
+                            # DIAG-007: propagate the actual OCR response into correction storage.
+                            from app.schemas.analysis import AnalyzeIngredientsResponse, ProductVerdict
+                            request_id = str(uuid4())
+                            analysis = AnalyzeIngredientsResponse(
+                                verdict=ProductVerdict(level='unknown', risk_score=0,
+                                                       title='Synthetic', description='Synthetic'),
+                                matched=[], unmatched=['test-ocr-word'], tokens=['test-ocr-word'])
+                            with patch('app.api.routes.scan.OcrService.recognize_image',
+                                       new_callable=AsyncMock,
+                                       return_value=OcrResult(status='success', requestId=request_id,
+                                                              rawText='test-ocr-word', compositionText='test-ocr-word')), \
+                                 patch('app.api.routes.scan.process_ocr_result',
+                                       new_callable=AsyncMock, return_value=analysis):
+                                scan = await client.post('/api/scan/composition',
+                                                         json={'imageBase64': 'aW1hZ2U='})
+                            self.assertEqual(scan.status_code, 200, scan.text)
+                            evidence = scan.json()
+                            self.assertEqual(evidence['status'], 'success')
+                            self.assertEqual(evidence['requestId'], request_id)
+                            self.assertEqual(evidence['ingredientsText'], 'test-ocr-word')
+                            correction = {'requestId': evidence['requestId'], 'ingredientsText': evidence['ingredientsText'], 'corrections': [
                                 {'id': str(uuid4()), 'tokenIndex': 0, 'tokenRaw': 'test-ocr-word', 'correctedText': 'E202'}]}
                             response = await client.post('/api/scan/corrections', headers=headers, json=correction)
                             self.assertEqual(response.status_code, 200, response.text)
                             saved_owner = await connection.scalar(text('SELECT user_id FROM decision_tree.user_corrections WHERE id=:id'),
                                                                  {'id': correction['corrections'][0]['id']})
                             self.assertEqual(str(saved_owner), user_id)
+                            saved_request = await connection.scalar(text('SELECT request_id FROM decision_tree.user_corrections WHERE id=:id'),
+                                                                   {'id': correction['corrections'][0]['id']})
+                            self.assertEqual(str(saved_request), evidence['requestId'])
+                            self.assertEqual(response.json()['ingredientsText'], 'E202')
+                            self.assertEqual(response.json()['saved'], 1)
                             response = await other.post('/api/scan/corrections', headers={**common, 'X-CSRF-Token': second['csrf']}, json=correction)
                             self.assertEqual(response.status_code, 409)
 

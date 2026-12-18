@@ -47,35 +47,35 @@ class DiagnosticContractTests(unittest.TestCase):
         self.public()
 
     def test_diag_002_guest(self):
-        self.client.cookies.set(cookie_name("guest"), "synthetic-guest")
+        self.client.cookies.set(cookie_name("guest"), "g" * 43)
         guest = Principal(str(uuid4()), SessionUser(id=uuid4(), role="user",
                           account_kind="guest"), "csrf", "guest")
         async def read(token, kind):
-            return guest if kind == "guest" else None
+            return guest if kind == "guest" and token == "g" * 43 else None
         self.read.side_effect = read
         self.public()
 
     def test_diag_003_expired(self):
-        self.client.cookies.set(cookie_name("admin"), "synthetic-expired")
+        self.client.cookies.set(cookie_name("admin"), "e" * 43)
         self.public()
-        self.read.assert_any_await("synthetic-expired", "admin")
+        self.read.assert_any_await("e" * 43, "admin")
 
     def test_diag_004_revoked(self):
-        self.client.cookies.set(cookie_name("admin"), "synthetic-revoked")
+        self.client.cookies.set(cookie_name("admin"), "r" * 43)
         self.public()
-        self.read.assert_any_await("synthetic-revoked", "admin")
+        self.read.assert_any_await("r" * 43, "admin")
 
     def test_diag_005_admin(self):
-        self.client.cookies.set(cookie_name("admin"), "synthetic-admin")
+        self.client.cookies.set(cookie_name("admin"), "a" * 43)
         admin = Principal(str(uuid4()), SessionUser(id=uuid4(), role="admin",
                           account_kind="account"), "csrf", "admin")
         async def read(token, kind):
-            return admin if token == "synthetic-admin" and kind == "admin" else None
+            return admin if token == "a" * 43 and kind == "admin" else None
         self.read.side_effect = read
         response = self.request()
         self.assertEqual(response.status_code, 200)
         self.assertEqual({key: response.json()[key] for key in TECH}, TECH)
-        self.read.assert_any_await("synthetic-admin", "admin")
+        self.read.assert_any_await("a" * 43, "admin")
 
     def test_diag_006_capture_source(self):
         for source in ("browser_camera", "native_camera", "gallery"):
@@ -118,7 +118,7 @@ class DiagnosticContractTests(unittest.TestCase):
         self.assertEqual(data["analysis"]["unmatched"], ["вода"])
 
     def test_diag_010_identity_failure(self):
-        self.client.cookies.set(cookie_name("admin"), "synthetic-admin")
+        self.client.cookies.set(cookie_name("admin"), "a" * 43)
         self.read.side_effect = RuntimeError("synthetic identity failure")
         response = self.request()
         self.assertIn(response.status_code, (200, 403, 500, 503))
@@ -127,7 +127,7 @@ class DiagnosticContractTests(unittest.TestCase):
         else:
             for key in TECH:
                 self.assertNotIn(key, response.text)
-        self.read.assert_any_await("synthetic-admin", "admin")
+        self.read.assert_any_await("a" * 43, "admin")
 
     def test_diag_011_no_store(self):
         response = self.request()
