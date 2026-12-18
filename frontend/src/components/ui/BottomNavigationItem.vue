@@ -36,13 +36,13 @@ const { label, to, variant = 'default' } = defineProps<NavigationItemProps>();
   justify-content: center;
   gap: 4px;
   min-width: 0;
-  height: 56px;
+  min-height: 56px;
   padding: 0;
-  color: #98a5a0;
-  font-size: 11px;
+  color: var(--tc-secondary, #52635b);
+  font-size: .75rem;
   line-height: 1;
   text-decoration: none;
-  transition: color 0.2s ease;
+  transition: color var(--tc-motion-150, 150ms) ease;
 }
 
 .navigation-item__icon {
@@ -61,16 +61,17 @@ const { label, to, variant = 'default' } = defineProps<NavigationItemProps>();
 .navigation-item__label {
   text-align: center;
   min-height: 26px;
-  line-height: 13px;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
 .navigation-item--active {
-  color: #25a777;
+  font-weight: 700;
+  color: var(--tc-brand, #25a777);
 }
 
 .navigation-item--accent {
-  color: #25a777;
+  color: var(--tc-brand, #25a777);
 }
 
 .navigation-item--accent .navigation-item__icon {
@@ -78,8 +79,8 @@ const { label, to, variant = 'default' } = defineProps<NavigationItemProps>();
   height: 52px;
   margin-top: -28px;
   border-radius: 50%;
-  color: #ffffff;
-  background-color: #25a777;
+  color: var(--tc-on-primary, #ffffff);
+  background-color: var(--tc-brand, #25a777);
   box-shadow: 0 4px 12px rgba(37, 167, 119, 0.3);
 }
 
@@ -90,7 +91,13 @@ const { label, to, variant = 'default' } = defineProps<NavigationItemProps>();
 
 .navigation-item:focus-visible {
   border-radius: 8px;
-  outline: 2px solid #25a777;
+  outline: 2px solid var(--tc-brand, #25a777);
   outline-offset: 2px;
 }
+@media (min-width: 1024px) {
+  .tc-design .navigation-item { flex-direction: row; justify-content: flex-start; padding: 12px; gap: 12px; }
+  .tc-design .navigation-item__label { min-height: 0; text-align: start; }
+  .tc-design .navigation-item--accent .navigation-item__icon { margin-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .navigation-item { transition: none; } }
 </style>

@@ -13,3 +13,6 @@ body {
 @media (orientation: landscape) and (max-height: 600px) {
   body { max-width: none; }
 }
+
+/* Only the modernized consumer shell opts out of the legacy mobile width. */
+body:has(.app-layout.tc-design) { max-width: none; }

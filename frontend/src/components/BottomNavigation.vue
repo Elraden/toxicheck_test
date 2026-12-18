@@ -47,9 +47,10 @@ const route = useRoute();
 </template>
 
 <style scoped>
-.knowledge-active { color: #25a777; }
+.knowledge-active { color: var(--tc-brand, #25a777); font-weight: 700; }
 .bottom-navigation {
   max-width: 480px;
+  margin-inline: auto;
   position: fixed;
   right: 0;
   bottom: 0;
@@ -63,8 +64,12 @@ const route = useRoute();
   min-height: calc(72px + env(safe-area-inset-bottom));
   padding: 8px 12px env(safe-area-inset-bottom);
 
-  background-color: #ffffff;
-  border-top: 1px solid #dfe6e3;
+  background-color: var(--tc-glass-solid, #ffffff);
+  border: 1px solid var(--tc-subtle-border, #dfe6e3);
+}
+.tc-design .bottom-navigation { bottom: calc(8px + env(safe-area-inset-bottom)); width: calc(100% - 24px); min-height: 72px; padding: 8px; border-radius: var(--tc-radius-tab); background: var(--tc-glass); backdrop-filter: var(--tc-glass-filter); }
+@media (min-width: 1024px) {
+  .tc-design .bottom-navigation { position: sticky; top: 16px; bottom: auto; width: 220px; max-width: none; flex-direction: column; align-items: stretch; margin: 16px; align-self: start; }
 }
 </style>
 

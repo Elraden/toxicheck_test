@@ -5,15 +5,15 @@ import { useDesignTheme } from '@/design/theme';
 import '@/design/tokens.css';
 const route = useRoute();
 const { resolved } = useDesignTheme();
-const themed = computed(() => ['home', 'preferences'].includes(String(route.name)));
+const themed = computed(() => ['home', 'preferences', 'history'].includes(String(route.name)));
 import BottomNavigation from '@/components/BottomNavigation.vue';
 </script>
 
 <template>
   <div class="app-layout" :class="{ 'tc-design': themed }" :data-theme="themed ? resolved : undefined">
-    <main class="app-layout__content">
+    <div class="app-layout__content">
       <RouterView />
-    </main>
+    </div>
 
     <BottomNavigation />
 
@@ -31,5 +31,11 @@ import BottomNavigation from '@/components/BottomNavigation.vue';
 
 .app-layout__content {
   padding-bottom: calc(72px + env(safe-area-inset-bottom));
+}
+.tc-design .app-layout__content { padding-bottom: calc(100px + env(safe-area-inset-bottom)); min-width: 0; }
+@media (min-width: 1024px) {
+  .tc-design.app-layout { display: grid; grid-template-columns: 252px minmax(0, 1fr); }
+  .tc-design .app-layout__content { grid-column: 2; grid-row: 1; padding-bottom: 0; }
+  .tc-design :deep(.bottom-navigation) { grid-column: 1; grid-row: 1; }
 }
 </style>

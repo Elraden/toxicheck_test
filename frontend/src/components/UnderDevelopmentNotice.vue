@@ -44,7 +44,7 @@ defineProps<UnderDevelopmentNoticeProps>();
       rgb(37 167 119 / 12%),
       transparent 32%
     ),
-    linear-gradient(180deg, #f8faf9 0%, #eef5f2 100%);
+    linear-gradient(180deg, var(--tc-canvas, #f8faf9) 0%, var(--tc-canvas, #eef5f2) 100%);
   text-align: center;
 }
 
@@ -55,8 +55,8 @@ defineProps<UnderDevelopmentNoticeProps>();
   height: 72px;
   border: 1px solid #cfe5dc;
   border-radius: 20px;
-  color: #25a777;
-  background-color: #ffffff;
+  color: var(--tc-brand, #25a777);
+  background-color: var(--tc-card, #ffffff);
   box-shadow: 0 14px 36px rgb(23 32 29 / 10%);
 }
 
@@ -76,7 +76,7 @@ defineProps<UnderDevelopmentNoticeProps>();
 
 .development-notice__title {
   margin: 0;
-  color: #17201d;
+  color: var(--tc-text, #17201d);
   font-size: 24px;
   line-height: 1.2;
 }
@@ -86,8 +86,8 @@ defineProps<UnderDevelopmentNoticeProps>();
   padding: 8px 14px;
   border: 1px solid #bce2d3;
   border-radius: 999px;
-  color: #16875f;
-  background-color: #e9f6f1;
+  color: var(--tc-positive, #16875f);
+  background-color: var(--tc-card, #e9f6f1);
   font-size: 13px;
   font-weight: 700;
   line-height: 1;
@@ -95,7 +95,7 @@ defineProps<UnderDevelopmentNoticeProps>();
 
 .development-notice__text {
   margin: 0;
-  color: #66736e;
+  color: var(--tc-secondary, #66736e);
   font-size: 14px;
   line-height: 1.5;
 }
