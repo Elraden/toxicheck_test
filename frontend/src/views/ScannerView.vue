@@ -94,6 +94,24 @@ const modeSwitchDisabled = computed(() => {
 
 let componentMounted = false;
 let scanSession = 0;
+const galleryEntry = computed(() => route.query.mode === 'text' && route.query.source === 'gallery');
+const galleryOnly = ref(false);
+
+function enterSelectedSource(): void {
+  if (galleryEntry.value && mode.value === 'text') {
+    scanSession++;
+    imageVersion++;
+    stopCamera();
+    scannerStore.resetForNewScan();
+    pendingImage.value = '';
+    originalImage = '';
+    preparingImage.value = false;
+    galleryOnly.value = true;
+    scannerStore.setStatus('idle', 'Выберите фото состава из галереи');
+  } else {
+    void startSelectedMode();
+  }
+}
 
 function getModeFromRoute(): ScanMode {
   return route.query.mode === 'text'
@@ -111,6 +129,10 @@ function selectMode(value: ScanMode): void {
     return;
   }
 
+  if (galleryEntry.value) {
+    void router.replace({ name: 'scan', query: { mode: value } });
+    return;
+  }
   scannerStore.setMode(value);
 }
 
@@ -345,6 +367,7 @@ async function submitCompositionImage(
 
 async function startSelectedMode():
   Promise<void> {
+  galleryOnly.value = false;
   const currentSession = ++scanSession;
 
   imageVersion++;
@@ -547,13 +570,14 @@ watch(
 
   () => {
     if (componentMounted) {
-      void startSelectedMode();
+      if (mode.value === 'text' && galleryEntry.value) enterSelectedSource();
+      else void startSelectedMode();
     }
   }
 );
 
 watch(
-  () => route.query.mode,
+  () => [route.query.mode, route.query.source],
 
   () => {
     const routeMode =
@@ -561,6 +585,8 @@ watch(
 
     if (routeMode !== mode.value) {
       scannerStore.setMode(routeMode);
+    } else if (componentMounted) {
+      enterSelectedSource();
     }
   }
 );
@@ -568,7 +594,7 @@ watch(
 onMounted(() => {
   componentMounted = true;
 
-  void startSelectedMode();
+  enterSelectedSource();
 });
 
 onBeforeUnmount(() => {
@@ -661,6 +687,7 @@ onBeforeUnmount(() => {
       Сфотографировать состав нативной камерой
     </button>
 
+    <button v-if="galleryOnly && !pendingImage" type="button" class="scanner__action scanner__action--secondary" :disabled="modeSwitchDisabled" @click="retryScanning">Открыть камеру</button>
     <button v-if="mode==='text' && !pendingImage" type="button" class="scanner__action scanner__action--secondary" :disabled="modeSwitchDisabled" @click="galleryInput?.click()">Выбрать из галереи</button>
     <input ref="galleryInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="handleNativeCameraChange($event,'gallery')">
     <template v-if="pendingImage">
@@ -669,7 +696,7 @@ onBeforeUnmount(() => {
         <button type="button" :disabled="modeSwitchDisabled" aria-label="Повернуть вправо" title="Повернуть вправо" @click="rotatePreview(1)"><RotateCw /></button>
       </div>
       <button type="button" class="scanner__action" :disabled="modeSwitchDisabled" @click="confirmImage">Распознать состав</button>
-      <button type="button" class="scanner__action scanner__action--secondary" :disabled="modeSwitchDisabled" @click="retryScanning">Переснять</button>
+      <button type="button" class="scanner__action scanner__action--secondary" :disabled="modeSwitchDisabled" @click="galleryOnly ? enterSelectedSource() : retryScanning()">{{ galleryOnly ? 'Выбрать другое фото' : 'Переснять' }}</button>
     </template>
     <button v-else-if="status === 'error'" type="button" class="scanner__action" @click="retryScanning">Попробовать снова</button>
     </div>

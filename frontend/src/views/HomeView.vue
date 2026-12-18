@@ -4,6 +4,7 @@ import {
   ScanLine,
   Barcode,
   FileText,
+  Image,
   BookOpen,
   Filter,
   ChevronRight
@@ -72,6 +73,11 @@ import {
           </span>
         </span>
 
+        <ChevronRight class="scan-method__arrow" :size="20" aria-hidden="true" />
+      </RouterLink>
+      <RouterLink class="scan-method" :to="{ name: 'scan', query: { mode: 'text', source: 'gallery' } }">
+        <span class="scan-method__icon"><Image :size="24" aria-hidden="true" /></span>
+        <span class="scan-method__content"><strong class="scan-method__title">Фото из галереи</strong><span class="scan-method__description">Выбрать готовое фото состава</span></span>
         <ChevronRight class="scan-method__arrow" :size="20" aria-hidden="true" />
       </RouterLink>
     </section>
