@@ -254,7 +254,7 @@ const productMeta = computed(() => {
 const productFallbackMeta = computed(() => {
   return productCode.value
     ? `Штрихкод ${productCode.value}`
-    : 'Скан состава';
+    : responseRoot.value?.source === 'manual_label' ? 'Ручной ввод состава' : 'Скан состава';
 });
 
 const ocrDiagnostics = computed<OcrDiagnostics | null>(() => {

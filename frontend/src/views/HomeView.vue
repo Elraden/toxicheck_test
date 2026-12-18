@@ -80,6 +80,16 @@ import {
         <span class="scan-method__content"><strong class="scan-method__title">Фото из галереи</strong><span class="scan-method__description">Выбрать готовое фото состава</span></span>
         <ChevronRight class="scan-method__arrow" :size="20" aria-hidden="true" />
       </RouterLink>
+      <RouterLink class="scan-method" :to="{ name: 'scan', query: { mode: 'barcode', source: 'manual' } }">
+        <span class="scan-method__icon"><Barcode :size="24" aria-hidden="true" /></span>
+        <span class="scan-method__content"><strong class="scan-method__title">Ввести штрихкод</strong><span class="scan-method__description">Поиск по цифрам с упаковки</span></span>
+        <ChevronRight class="scan-method__arrow" :size="20" aria-hidden="true" />
+      </RouterLink>
+      <RouterLink class="scan-method" :to="{ name: 'scan', query: { mode: 'text', source: 'manual' } }">
+        <span class="scan-method__icon"><FileText :size="24" aria-hidden="true" /></span>
+        <span class="scan-method__content"><strong class="scan-method__title">Ввести состав</strong><span class="scan-method__description">Проверить текст с этикетки</span></span>
+        <ChevronRight class="scan-method__arrow" :size="20" aria-hidden="true" />
+      </RouterLink>
     </section>
     <section class="home__methods" aria-labelledby="home-tools">
       <h2 id="home-tools" class="home__section-title">Каталог и настройки</h2>

@@ -96,9 +96,39 @@ let componentMounted = false;
 let scanSession = 0;
 const galleryEntry = computed(() => route.query.mode === 'text' && route.query.source === 'gallery');
 const galleryOnly = ref(false);
+const manualEntry = computed(() => route.query.source === 'manual');
+const manualValue = ref('');
+const manualError = ref('');
+function submitManual(): void {
+  if (!manualEntry.value || modeSwitchDisabled.value) return;
+  const value = manualValue.value.trim();
+  if (mode.value === 'barcode' ? !/^(?:[0-9]{8}|[0-9]{12,14})$/.test(value) : !value || value.length > 20000) {
+    manualError.value = mode.value === 'barcode' ? 'Введите 8, 12, 13 или 14 цифр.' : 'Введите состав длиной от 1 до 20 000 символов.';
+    return;
+  }
+  manualError.value = '';
+  const session = ++scanSession;
+  stopCamera();
+  scannerStore.resetForNewScan();
+  if (mode.value === 'barcode') { void loadProduct(value, session); return; }
+  scannerStore.setProductJson({ status: 'success', source: 'manual_label', product: { product_name: 'Состав, введённый вручную', ingredients_text: value } });
+  void router.push({ name: 'scan-result' });
+}
 
 function enterSelectedSource(): void {
-  if (galleryEntry.value && mode.value === 'text') {
+  if (manualEntry.value) {
+    scanSession++;
+    imageVersion++;
+    stopCamera();
+    scannerStore.resetForNewScan();
+    pendingImage.value = '';
+    originalImage = '';
+    preparingImage.value = false;
+    galleryOnly.value = false;
+    manualValue.value = '';
+    manualError.value = '';
+    scannerStore.setStatus('idle', 'Введите данные с упаковки');
+  } else if (galleryEntry.value && mode.value === 'text') {
     scanSession++;
     imageVersion++;
     stopCamera();
@@ -129,6 +159,10 @@ function selectMode(value: ScanMode): void {
     return;
   }
 
+  if (manualEntry.value) {
+    void router.replace({ name: 'scan', query: { mode: value, source: 'manual' } });
+    return;
+  }
   if (galleryEntry.value) {
     void router.replace({ name: 'scan', query: { mode: value } });
     return;
@@ -570,7 +604,7 @@ watch(
 
   () => {
     if (componentMounted) {
-      if (mode.value === 'text' && galleryEntry.value) enterSelectedSource();
+      if (manualEntry.value || (mode.value === 'text' && galleryEntry.value)) enterSelectedSource();
       else void startSelectedMode();
     }
   }
@@ -639,12 +673,21 @@ onBeforeUnmount(() => {
           Состав
         </button>
       </div>
-    <div v-if="mode === 'text' && !pendingImage" class="scanner__orientation" role="group" aria-label="Ориентация фото">
+    <div v-if="!manualEntry && mode === 'text' && !pendingImage" class="scanner__orientation" role="group" aria-label="Ориентация фото">
       <button type="button" :aria-pressed="orientation === 'landscape'" :disabled="modeSwitchDisabled" title="Горизонтально" aria-label="Горизонтально" @click="selectOrientation('landscape')"><RectangleHorizontal /></button>
       <button type="button" :aria-pressed="orientation === 'portrait'" :disabled="modeSwitchDisabled" title="Вертикально" aria-label="Вертикально" @click="selectOrientation('portrait')"><Smartphone /></button>
     </div>
     </header>
-    <div class="scanner__camera" :class="{ 'scanner__camera--wide': mode === 'text' && orientation === 'landscape' }">
+    <form v-if="manualEntry" class="manual-form" @submit.prevent="submitManual">
+      <label for="manual-value">{{ mode === 'barcode' ? 'Штрихкод' : 'Состав с упаковки' }}</label>
+      <input v-if="mode === 'barcode'" id="manual-value" v-model="manualValue" inputmode="numeric" maxlength="14" autocomplete="off" :disabled="modeSwitchDisabled" />
+      <textarea v-else id="manual-value" v-model="manualValue" maxlength="20000" rows="6" :disabled="modeSwitchDisabled" />
+      <p v-if="manualError" role="alert">{{ manualError }}</p>
+      <SystemState v-if="status === 'error'" kind="error" :message="message" />
+      <p v-if="status === 'loading'" role="status">{{ message }}</p>
+      <button class="scanner__action" type="submit" :disabled="modeSwitchDisabled">Проверить</button>
+    </form>
+    <div v-show="!manualEntry" class="scanner__camera" :class="{ 'scanner__camera--wide': mode === 'text' && orientation === 'landscape' }">
       <video ref="videoElement" class="scanner__video" autoplay muted playsinline @loadedmetadata="handleVideoReady" @resize="handleVideoReady" />
 
       <img v-if="capturedImage" class="scanner__preview" :src="capturedImage" alt="Снимок состава продукта">
@@ -669,7 +712,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="scanner__actions">
+    <div v-if="!manualEntry" class="scanner__actions">
     <SystemState v-if="status === 'error'" :kind="errorKind === 'permission' ? 'permission' : 'error'" :message="message" />
     <p v-else class="scanner__message" role="status">{{ message }}</p>
 
@@ -960,6 +1003,9 @@ onBeforeUnmount(() => {
   margin: 6px 0;
 }
 
+.manual-form { display: grid; gap: var(--tc-space-12); padding: var(--tc-space-16); }
+.manual-form input, .manual-form textarea { box-sizing: border-box; width: 100%; min-height: var(--tc-touch); padding: var(--tc-space-12); color: var(--tc-text); background: var(--tc-card); border: 1px solid var(--tc-secondary); border-radius: var(--tc-radius-input); font: var(--tc-font-body); }
+.manual-form p { overflow-wrap: anywhere; }
 </style>
 
 <style scoped>
