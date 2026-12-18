@@ -4,7 +4,7 @@ import { useDesignTheme, type ThemePreference } from '@/design/theme';
 import Card from '@/components/ui/Card.vue';
 import Input from '@/components/ui/Input.vue';
 const { preference, setTheme } = useDesignTheme();
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ShieldAlert, X } from 'lucide-vue-next';
 import ExclusionIngredientCard from '@/components/ExclusionIngredientCard.vue';
 import { useLazyIngredients } from '@/composables/useLazyIngredients';
@@ -14,6 +14,8 @@ import { loadPersonalPreferences, personalExclusions, preferencesLoaded, prefere
 import { browserSession } from '@/services/userSession';
 
 const selectedIds = personalExclusions;
+const clearConfirmation = ref(false);
+const canEdit = computed(() => preferencesLoaded.value && !!browserSession.value?.user?.id);
 const selectedNames = ref<Record<string, { name: string; code: string | null }>>({});
 const searchQuery = ref('');
 const kind = ref('all');
@@ -35,8 +37,10 @@ async function loadSelected() {
   selectedLoading.value = true;
   try {
     await loadPersonalPreferences();
+    if (current.signal.aborted || !preferencesLoaded.value) return;
+    const owner = browserSession.value?.user?.id;
     const selected = await getSelectedPreferenceIngredients(selectedIds.value, current.signal);
-    if (current.signal.aborted) return;
+    if (current.signal.aborted || owner !== browserSession.value?.user?.id) return;
     selected.forEach(item => { selectedNames.value[item.id] = item; });
   } catch {
     if (!current.signal.aborted) selectedError.value = 'Не удалось загрузить названия ваших исключений';
@@ -50,7 +54,9 @@ function toggleIngredient(item: IngredientSummary) {
 function removeIngredient(id: string) {
   setPersonalExclusions(selectedIds.value.filter(value => value !== id));
 }
-function clearSelected() { setPersonalExclusions([]); }
+function clearSelected() { if (canEdit.value && clearConfirmation.value) setPersonalExclusions([]); clearConfirmation.value = false; }
+watch(() => browserSession.value?.user?.id, () => { selectionController?.abort(); selectedNames.value = {}; selectedError.value = ''; selectedLoading.value = false; clearConfirmation.value = false; }, { flush: 'sync' });
+watch(preferencesLoaded, loaded => { if (loaded) void loadSelected(); });
 async function reloadPreferences() {
   try { await loadPersonalPreferences(true); await loadSelected(); } catch { /* The profile error is displayed below. */ }
 }
@@ -61,18 +67,25 @@ onBeforeUnmount(() => selectionController?.abort());
 <template>
   <main class="preferences">
     <header class="preferences__header">
-      <div><p class="preferences__eyebrow">Персональные исключения</p><h1>Предпочтения</h1></div>
+      <div><p class="preferences__eyebrow">Персональные исключения</p><h1>Профиль</h1></div>
       <span class="preferences__counter" :aria-label="`Количество исключений: ${selectedIds.length}`"><ShieldAlert :size="18" aria-hidden="true" />{{ selectedIds.length }}</span>
     </header>
+    <section class="profile-session" aria-label="Профиль">
+      <div><h2>{{ browserSession?.user ? 'Гостевой профиль' : 'Профиль не подтверждён' }}</h2><p class="muted">Исключения привязаны к текущей гостевой сессии. Тема оформления хранится отдельно.</p></div>
+      <RouterLink :to="{ name: 'admin' }">{{ browserSession?.admin ? 'Админ-режим' : 'Вход администратора' }}</RouterLink>
+    </section>
     <Card class="theme-panel"><label for="tc-theme">Тема оформления</label><select id="tc-theme" :value="preference" @change="setTheme(($event.target as HTMLSelectElement).value as ThemePreference)"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></Card>
     <section class="selected-panel">
-      <header class="selected-panel__header"><h2>Исключаю</h2><button v-if="selectedIds.length" class="text-button" :disabled="!preferencesLoaded" @click="clearSelected">Очистить</button></header>
+      <header class="selected-panel__header"><h2>Исключаю</h2><button v-if="selectedIds.length" class="text-button" :disabled="!canEdit" @click="clearConfirmation = true">Очистить</button></header>
+      <p class="muted">Личные исключения не изменяют регуляторную оценку ингредиентов.</p>
+      <div v-if="clearConfirmation" role="group" aria-label="Подтверждение очистки"><p>Удалить все личные исключения?</p><button class="text-button" :disabled="!canEdit" @click="clearSelected">Удалить все</button> <button class="text-button" @click="clearConfirmation = false">Отмена</button></div>
       <div v-if="selectedIngredients.length" class="selected-panel__chips">
-        <button v-for="item in selectedIngredients" :key="item.id" class="selected-chip" :disabled="!preferencesLoaded" :aria-label="`Убрать исключение: ${item.name}`" @click="removeIngredient(item.id)">
+        <button v-for="item in selectedIngredients" :key="item.id" class="selected-chip" :disabled="!canEdit" :aria-label="`Убрать исключение: ${item.name}`" @click="removeIngredient(item.id)">
           <span>{{ [item.code, item.name].filter(Boolean).join(' ') }}</span><X :size="14" aria-hidden="true" />
         </button>
       </div>
-      <p v-else class="muted">Список исключений пока пуст.</p>
+      <p v-else-if="preferencesLoaded" class="muted">Список исключений пока пуст.</p>
+      <p v-else class="muted" role="status">Настройки пока недоступны. Редактирование отключено.</p>
       <div v-if="selectedError" role="alert"><p>{{ selectedError }}</p><button class="text-button" @click="loadSelected">Повторить</button></div>
       <p v-if="preferencesSaving" class="muted" role="status">Сохраняем исключения...</p>
       <p v-else-if="preferencesLoaded && !preferencesError" class="muted" role="status">Сохранено в профиле</p>
@@ -83,15 +96,12 @@ onBeforeUnmount(() => selectionController?.abort());
         <button class="text-button" :disabled="preferencesSaving" @click="reloadPreferences">Загрузить сохранённые настройки</button>
       </div>
     </section>
-    <section class="profile-session" aria-label="Профиль">
-      <span class="muted">Гостевой профиль</span>
-      <RouterLink :to="{ name: 'admin' }">{{ browserSession?.admin ? 'Админ-режим' : 'Вход администратора' }}</RouterLink>
-    </section>
+
     <Input v-model="searchQuery" class="preferences-search" type="search" maxlength="200" label="Найти ингредиент или E-код" />
     <section class="ingredients-section" aria-labelledby="ingredients-title">
       <header class="ingredients-section__header"><h2 id="ingredients-title">Ингредиенты</h2><span v-if="total !== null" class="muted">{{ total }}</span></header>
       <div class="ingredients-list">
-        <ExclusionIngredientCard v-for="item in items" :key="item.id" :ingredient="item" :selected="selectedIdSet.has(item.id)" :disabled="!preferencesLoaded" @toggle="toggleIngredient(item)" />
+        <ExclusionIngredientCard v-for="item in items" :key="item.id" :ingredient="item" :selected="selectedIdSet.has(item.id)" :disabled="!canEdit" @toggle="toggleIngredient(item)" />
       </div>
       <SystemState v-if="!loading && !error && total === 0" kind="empty" message="Ингредиенты не найдены" />
       <div ref="sentinel" class="list-state">
@@ -146,4 +156,6 @@ h2 { font: var(--tc-font-title2); }
 @media (max-width: 360px) {
   .preferences__header, .selected-panel__header { flex-wrap: wrap; }
 }
+.profile-session > div { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.text-button { min-height: 48px; }
 </style>
