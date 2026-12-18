@@ -1,0 +1,71 @@
+.tc-design {
+  --tc-brand: #087F5B;
+  --tc-on-primary: #FFFFFF;
+  --tc-canvas: #F4F6F5;
+  --tc-card: #FFFFFF;
+  --tc-elevated: #FFFFFF;
+  --tc-text: #15231D;
+  --tc-secondary: #52635B;
+  --tc-subtle-border: #DCE4DF;
+  --tc-focus: #0969DA;
+  --tc-positive: #166534;
+  --tc-caution: #854D0E;
+  --tc-restricted: #B91C1C;
+  --tc-unknown: #52635B;
+  color-scheme: light;
+  --tc-glass: rgba(255,255,255,.82);
+  --tc-glass-solid: var(--tc-card);
+  --tc-glass-filter: blur(20px) saturate(140%);
+  --tc-space-4: 0.25rem;
+  --tc-space-8: 0.5rem;
+  --tc-space-12: 0.75rem;
+  --tc-space-16: 1rem;
+  --tc-space-20: 1.25rem;
+  --tc-space-24: 1.5rem;
+  --tc-space-32: 2rem;
+  --tc-space-40: 2.5rem;
+  --tc-space-48: 3rem;
+  --tc-radius-input: 12px;
+  --tc-radius-button: 16px;
+  --tc-radius-card: 20px;
+  --tc-radius-sheet: 28px;
+  --tc-radius-tab: 32px;
+  --tc-touch: 48px;
+  --tc-primary-height: 52px;
+  --tc-motion-100: 100ms;
+  --tc-motion-150: 150ms;
+  --tc-motion-220: 220ms;
+  --tc-motion-280: 280ms;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--tc-text);
+  background: var(--tc-canvas);
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+}
+.tc-design[data-theme="dark"] {
+  --tc-brand: #5BD6A2;
+  --tc-on-primary: #102019;
+  --tc-canvas: #101613;
+  --tc-card: #1B2520;
+  --tc-elevated: #25312B;
+  --tc-text: #F1F5F2;
+  --tc-secondary: #A8B8AF;
+  --tc-subtle-border: #35443C;
+  --tc-focus: #79B8FF;
+  --tc-positive: #86EFAC;
+  --tc-caution: #FCD34D;
+  --tc-restricted: #FCA5A5;
+  --tc-unknown: #A8B8AF;
+  color-scheme: dark;
+  --tc-glass: rgba(27,37,32,.88);
+}
+.tc-design :focus-visible { outline: 2px solid var(--tc-focus); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .tc-design { --tc-motion-100: 0ms; --tc-motion-150: 0ms; --tc-motion-220: 0ms; --tc-motion-280: 0ms; }
+}
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .tc-design { --tc-glass: var(--tc-glass-solid); --tc-glass-filter: none; }
+}
+@supports not (backdrop-filter: blur(20px)) {
+  .tc-design { --tc-glass: var(--tc-glass-solid); --tc-glass-filter: none; }
+}
