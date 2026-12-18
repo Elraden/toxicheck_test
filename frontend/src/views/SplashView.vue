@@ -3,7 +3,7 @@ import { useDesignTheme } from '@/design/theme';
 import '@/design/tokens.css';
 const { resolved } = useDesignTheme();
 
-import { onMounted, onBeforeUnmount } from 'vue';
+import { onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import BaseSpinner from '@/components/ui/BaseSpinner.vue';
 import ToxiCheckLogo from '@/components/ToxiCheckLogo.vue';
@@ -11,19 +11,7 @@ import ToxiCheckLogo from '@/components/ToxiCheckLogo.vue';
 
 const router = useRouter();
 
-let redirectTimer: number | undefined;
-
-onMounted(() => {
-  redirectTimer = window.setTimeout(() => {
-    router.replace('/welcome');
-  }, 3000);
-})
-
-onBeforeUnmount(() => {
-  if (redirectTimer !== undefined) {
-    window.clearTimeout(redirectTimer);
-  }
-});
+onMounted(() => { void router.replace('/welcome'); });
 </script>
 
 <template>

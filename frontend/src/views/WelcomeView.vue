@@ -4,6 +4,8 @@ import '@/design/tokens.css';
 const { resolved } = useDesignTheme();
 
 import ToxiCheckLogo from '@/components/ToxiCheckLogo.vue';
+import { ref } from 'vue';
+const showGuide = ref(false);
 import { ScanLine, Filter } from 'lucide-vue-next';
 </script>
 
@@ -56,7 +58,14 @@ import { ScanLine, Filter } from 'lucide-vue-next';
         </div>
       </article>
     </section>
-    <nav class="welcome__actions" aria-label="Авторизация">
+    <section class="welcome__guide" aria-label="Как читать результаты">
+      <button type="button" class="welcome__button welcome__button--secondary" :aria-expanded="showGuide" aria-controls="welcome-guide" @click="showGuide = !showGuide">{{ showGuide ? 'Скрыть подсказку' : 'Как читать результаты' }}</button>
+      <div v-show="showGuide" id="welcome-guide">
+        <p>Оценка ингредиента и ваши личные ограничения отображаются отдельно. Читайте текст статуса и пояснения, а не только цвет.</p>
+        <p>Доступ к камере запрашивается при сканировании.</p>
+      </div>
+    </section>
+    <nav class="welcome__actions" aria-label="Начало работы">
       <RouterLink class="welcome__button welcome__button--primary" to="/home">
         Войти
       </RouterLink>
@@ -196,4 +205,7 @@ import { ScanLine, Filter } from 'lucide-vue-next';
 .welcome__button--secondary, .welcome__button--secondary:hover { background: var(--tc-card); color: var(--tc-brand); }
 .welcome__button:hover { text-decoration: underline; }
 @media (min-width: 600px) { .welcome__features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.welcome__guide { width: 100%; max-width: 720px; margin: 24px auto 0; }
+.welcome__guide button { width: 100%; cursor: pointer; }
+.welcome__guide p { color: var(--tc-secondary); font: var(--tc-font-body); }
 </style>
