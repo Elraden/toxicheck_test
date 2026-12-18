@@ -5,12 +5,17 @@ import { browserSession } from '@/services/userSession';
 export const catalogDestination = shallowRef<RouteLocationRaw>({ name: 'knowledge' });
 let catalogOrigin = false;
 let catalogScroll = 0;
+export const navigationEpoch = shallowRef(0);
+let filters: Record<string, string> = {};
+export function discardCatalogScroll(): void { catalogScroll = 0; navigationEpoch.value++; }
 export function saveCatalogScroll(top: number): void { if (browserSession.value && catalogOrigin) catalogScroll = Math.max(0, Math.min(100000, top)); }
 export function takeCatalogScroll(): number { const top = browserSession.value ? catalogScroll : 0; catalogScroll = 0; return top; }
 export function resetNavigation(): void {
   catalogDestination.value = { name: 'knowledge' };
   catalogOrigin = false;
   catalogScroll = 0;
+  filters = {};
+  navigationEpoch.value++;
 }
 watch([() => browserSession.value?.user?.id, () => browserSession.value?.admin?.id, () => browserSession.value === null], resetNavigation, { flush: 'sync' });
 
@@ -21,7 +26,10 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
   }
   if (to.name === 'knowledge') {
     catalogOrigin = true;
-    catalogDestination.value = { name: 'knowledge' };
+    filters = {};
+    if (['additives', 'foods'].includes(String(to.query.kind))) filters.kind = String(to.query.kind);
+    if (['neutral', 'attention', 'restricted', 'unknown'].includes(String(to.query.status))) filters.status = String(to.query.status);
+    catalogDestination.value = { name: 'knowledge', query: { ...filters } };
     return;
   }
   if (to.name === 'ingredient' && typeof to.params.id === 'string') {

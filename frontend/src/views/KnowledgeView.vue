@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { saveCatalogScroll, takeCatalogScroll } from '@/navigationContext';
+import { saveCatalogScroll, takeCatalogScroll, navigationEpoch } from '@/navigationContext';
 import SystemState from '@/components/ui/SystemState.vue';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
@@ -40,12 +40,21 @@ watch(() => route.query, () => {
 let restoreTop = 0;
 let remainingPages = 12;
 let active = true;
+function cancelRestore() { restoreTop = 0; }
+function cancelOnKey(event: KeyboardEvent) { if (['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) cancelRestore(); }
+watch(navigationEpoch, cancelRestore, { flush: 'sync' });
 onBeforeRouteLeave(() => { saveCatalogScroll(route.query.q || route.query.kind || route.query.status ? 0 : window.scrollY); });
-onMounted(() => { if (!route.query.q && !route.query.kind && !route.query.status) restoreTop = takeCatalogScroll(); });
+onMounted(() => {
+  if (!route.query.q && !route.query.kind && !route.query.status) restoreTop = takeCatalogScroll();
+  window.addEventListener('wheel', cancelRestore, { passive: true });
+  window.addEventListener('touchstart', cancelRestore, { passive: true });
+  window.addEventListener('pointerdown', cancelRestore, { passive: true });
+  window.addEventListener('keydown', cancelOnKey);
+});
 watch([loading, () => items.value.length], async () => {
   if (!active || !restoreTop || loading.value || error.value) return;
   await nextTick();
-  if (!active || route.name !== 'knowledge') return;
+  if (!active || !restoreTop || route.name !== 'knowledge') return;
   const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
   if (max >= restoreTop || !hasMore.value || remainingPages-- <= 0) {
     window.scrollTo({ top: Math.min(max, restoreTop), behavior: 'auto' });
@@ -53,7 +62,7 @@ watch([loading, () => items.value.length], async () => {
   } else void loadMore();
 }, { flush: 'post' });
 watch(() => route.fullPath, () => { restoreTop = 0; });
-onBeforeUnmount(() => { active = false; clearTimeout(timer); });
+onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); window.removeEventListener('wheel', cancelRestore); window.removeEventListener('touchstart', cancelRestore); window.removeEventListener('pointerdown', cancelRestore); window.removeEventListener('keydown', cancelOnKey); });
 </script>
 
 <template>

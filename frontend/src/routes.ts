@@ -1,4 +1,4 @@
-import { rememberNavigation } from "./navigationContext";
+import { rememberNavigation, discardCatalogScroll } from "./navigationContext";
 import { createRouter, createWebHistory } from "vue-router";
 import SplashView from "./views/SplashView.vue";
 import WelcomeView from "./views/WelcomeView.vue";
@@ -118,6 +118,7 @@ export const router = createRouter({
 ],
   history: createWebHistory(),
   scrollBehavior(_to, _from, savedPosition) {
+    if (savedPosition && _to.name === 'knowledge') discardCatalogScroll();
     return savedPosition || { top: 0 };
   }
 });
