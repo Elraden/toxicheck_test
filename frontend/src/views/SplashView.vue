@@ -19,7 +19,7 @@ onMounted(() => { void router.replace('/welcome'); });
     <div class="splash__info">
       <ToxiCheckLogo />
       <h1 class="splash__title">ToxiCheck</h1>
-      <p>Проверяй состав за секунды</p>
+      <p>Проверка состава продуктов</p>
     </div>
     <div role="status" aria-label="Загрузка приложения"><BaseSpinner :size="28" :thickness="5" /></div>
   </main>

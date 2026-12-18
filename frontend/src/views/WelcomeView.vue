@@ -7,7 +7,7 @@ import IngredientSafetyBadge from '@/components/IngredientSafetyBadge.vue';
 import ToxiCheckLogo from '@/components/ToxiCheckLogo.vue';
 import { ref } from 'vue';
 const showGuide = ref(false);
-import { ScanLine, Filter } from 'lucide-vue-next';
+import { ScanLine, Filter, FileText } from 'lucide-vue-next';
 </script>
 
 <template>
@@ -20,9 +20,7 @@ import { ScanLine, Filter } from 'lucide-vue-next';
       </h1>
 
       <p class="welcome__description">
-        Мгновенная проверка состава продуктов.
-        <br />
-        Просто наведи камеру на штрихкод.
+        Проверяй состав по штрихкоду, фотографии этикетки или введённому тексту.
       </p>
     </header>
 
@@ -44,6 +42,10 @@ import { ScanLine, Filter } from 'lucide-vue-next';
       </article>
 
       <article class="welcome-card">
+        <div class="welcome-card__icon"><FileText :size="24" aria-hidden="true" /></div>
+        <div class="welcome-card__content"><h2 class="welcome-card__title">Проверяй состав</h2><p class="welcome-card__description">Сфотографируй этикетку, выбери фото или введи текст вручную.</p></div>
+      </article>
+      <article class="welcome-card">
         <div class="welcome-card__icon">
           <Filter :size="24" aria-hidden="true" />
         </div>
@@ -54,7 +56,7 @@ import { ScanLine, Filter } from 'lucide-vue-next';
           </h2>
 
           <p class="welcome-card__description">
-            Персональные фильтры для аллергий и предпочтений
+            Личные исключения по ингредиентам
           </p>
         </div>
       </article>
@@ -70,7 +72,7 @@ import { ScanLine, Filter } from 'lucide-vue-next';
           <li><IngredientSafetyBadge severity="unknown" /> Оценки нет: данных недостаточно для вывода.</li>
         </ul>
         <p>Личные исключения учитываются отдельно. Отсутствие предупреждений не гарантирует безопасность для каждого человека.</p>
-        <p>Доступ к камере запрашивается при сканировании.</p>
+        <p>Доступ к камере запрашивается при сканировании. Без камеры можно выбрать фотографию или ввести данные вручную.</p>
         <button type="button" class="welcome__button welcome__button--secondary" @click="showGuide = false">Закрыть обучение</button>
       </div>
     </section>
@@ -79,7 +81,7 @@ import { ScanLine, Filter } from 'lucide-vue-next';
         Продолжить без аккаунта
       </RouterLink>
 
-      <p>Регистрация пока недоступна.</p>
+      <p>Гостевой режим доступен без регистрации. Для поиска и анализа требуется подключение к сети.</p>
     </nav>
   </main>
 </template>
@@ -217,4 +219,7 @@ import { ScanLine, Filter } from 'lucide-vue-next';
 .welcome__guide p { color: var(--tc-secondary); font: var(--tc-font-body); }
 .welcome__legend { display: grid; gap: 12px; padding-inline-start: 20px; }
 .welcome__legend li { overflow-wrap: anywhere; }
+.welcome__button:focus-visible { outline: 2px solid var(--tc-focus); outline-offset: 3px; }
+.welcome-card__content, .welcome__actions { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .welcome__button { transition: none; } }
 </style>
