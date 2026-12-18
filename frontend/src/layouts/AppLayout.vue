@@ -15,6 +15,7 @@ const navHost = ref<HTMLElement | null>(null);
 const navHeight = ref(0);
 const titleSize = ref(34);
 let observer: ResizeObserver | undefined;
+function measureNavigation() { navHeight.value = navHost.value?.getBoundingClientRect().height ?? 0; }
 function updateTitle() {
   titleSize.value = 34 - 17 * Math.min(56, Math.max(0, window.scrollY)) / 56;
 }
@@ -22,15 +23,15 @@ watch(navHost, (element) => {
   observer?.disconnect();
   navHeight.value = 0;
   if (!element) return;
-  const measure = () => { navHeight.value = element.getBoundingClientRect().height; };
+  const measure = measureNavigation;
   measure();
   if (typeof ResizeObserver !== 'undefined') {
     observer = new ResizeObserver(measure);
     observer.observe(element);
   }
 }, { flush: 'post' });
-onMounted(() => { updateTitle(); window.addEventListener('scroll', updateTitle, { passive: true }); });
-onBeforeUnmount(() => { observer?.disconnect(); window.removeEventListener('scroll', updateTitle); });
+onMounted(() => { updateTitle(); window.addEventListener('scroll', updateTitle, { passive: true }); window.addEventListener('resize', measureNavigation); });
+onBeforeUnmount(() => { observer?.disconnect(); window.removeEventListener('scroll', updateTitle); window.removeEventListener('resize', measureNavigation); });
 const rootTitle = computed(() => ['home', 'history', 'knowledge', 'preferences'].includes(String(route.name)));
 const { resolved } = useDesignTheme();
 const administrative = computed(() => ['admin', 'ocr-review', 'orchestration', 'research-admin'].includes(String(route.name)));
@@ -43,7 +44,7 @@ import BottomNavigation from '@/components/BottomNavigation.vue';
 <template>
   <AdminLayout v-if="administrative"><RouterView /></AdminLayout>
   <ResearchLayout v-else-if="research"><RouterView /></ResearchLayout>
-  <div v-else class="app-layout" :class="{ 'tc-design': themed, 'app-layout--scanner': scanning, 'app-layout--root': rootTitle }" :data-theme="themed ? resolved : undefined" :style="{ '--tc-nav-height': navHeight + 'px', '--tc-dynamic-title': (titleSize / 16) + 'rem' }">
+  <div v-else class="app-layout" :class="{ 'tc-design': themed, 'app-layout--scanner': scanning, 'app-layout--root': rootTitle }" :data-theme="themed ? resolved : undefined" :style="{ '--tc-nav-height': navHeight + 'px', '--tc-title-scale': titleSize / 34 }">
     
     <div class="app-layout__content">
       <SystemState v-if="offline" kind="offline" message="Устройство сообщает об отсутствии подключения к сети. Некоторые функции могут быть недоступны." />
@@ -75,8 +76,15 @@ import BottomNavigation from '@/components/BottomNavigation.vue';
 }
 .tc-design.app-layout--scanner { display: block; }
 .tc-design.app-layout--scanner .app-layout__content { padding-bottom: env(safe-area-inset-bottom); padding-inline: 0; }
-.tc-design.app-layout--root :deep(h1) { font-size: var(--tc-dynamic-title, 2.125rem); }
+.tc-design.app-layout--root :deep(h1) { font-size: 2.125rem; line-height: 1.2; transform: scale(var(--tc-title-scale, 1)); transform-origin: left center; }
 @media (max-width: 1023px) {
   .tc-design .app-layout__nav { position: fixed; bottom: 0; inset-inline: 0; z-index: 100; padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (max-width: 1023px) and (max-height: 420px) {
+  .tc-design .app-layout__nav { position: relative; max-height: none; }
+  .tc-design:not(.app-layout--scanner) .app-layout__content { padding-bottom: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc-design.app-layout--root :deep(h1) { transform: none; }
 }
 </style>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { saveCatalogScroll, takeCatalogScroll } from '@/navigationContext';
 import SystemState from '@/components/ui/SystemState.vue';
-import { onBeforeUnmount, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { ArrowLeft, BookOpen, ChevronRight, Search, X } from 'lucide-vue-next';
 import IngredientSafetyBadge from '@/components/IngredientSafetyBadge.vue';
 import { useLazyIngredients } from '@/composables/useLazyIngredients';
@@ -36,7 +37,23 @@ watch(() => route.query, () => {
   status.value = ['neutral', 'attention', 'restricted', 'unknown'].includes(String(route.query.status)) ? String(route.query.status) : 'all';
 }, { immediate: true });
 
-onBeforeUnmount(() => { clearTimeout(timer); });
+let restoreTop = 0;
+let remainingPages = 12;
+let active = true;
+onBeforeRouteLeave(() => { saveCatalogScroll(route.query.q || route.query.kind || route.query.status ? 0 : window.scrollY); });
+onMounted(() => { if (!route.query.q && !route.query.kind && !route.query.status) restoreTop = takeCatalogScroll(); });
+watch([loading, () => items.value.length], async () => {
+  if (!active || !restoreTop || loading.value || error.value) return;
+  await nextTick();
+  if (!active || route.name !== 'knowledge') return;
+  const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  if (max >= restoreTop || !hasMore.value || remainingPages-- <= 0) {
+    window.scrollTo({ top: Math.min(max, restoreTop), behavior: 'auto' });
+    restoreTop = 0;
+  } else void loadMore();
+}, { flush: 'post' });
+watch(() => route.fullPath, () => { restoreTop = 0; });
+onBeforeUnmount(() => { active = false; clearTimeout(timer); });
 </script>
 
 <template>
