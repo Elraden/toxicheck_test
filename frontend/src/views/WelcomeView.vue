@@ -38,7 +38,7 @@ import { ScanLine, Filter } from 'lucide-vue-next';
           </h2>
 
           <p class="welcome-card__description">
-            Результат за 5–10 секунд прямо у полки
+            Проверяй продукты прямо у полки
           </p>
         </div>
       </article>
@@ -76,12 +76,10 @@ import { ScanLine, Filter } from 'lucide-vue-next';
     </section>
     <nav class="welcome__actions" aria-label="Начало работы">
       <RouterLink class="welcome__button welcome__button--primary" to="/home">
-        Войти
+        Продолжить без аккаунта
       </RouterLink>
 
-      <RouterLink class="welcome__button welcome__button--secondary" to="/register">
-        Создать аккаунт
-      </RouterLink>
+      <p>Регистрация пока недоступна.</p>
     </nav>
   </main>
 </template>

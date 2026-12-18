@@ -3,5 +3,5 @@ import UnderDevelopmentNotice from '@/components/UnderDevelopmentNotice.vue';
 </script>
 
 <template>
-  <UnderDevelopmentNotice title="История проверок" />
+  <main><UnderDevelopmentNotice title="История проверок" /></main>
 </template>

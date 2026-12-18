@@ -17,4 +17,5 @@ body {
 /* Modernized consumer, onboarding and workspace shells use the available viewport. */
 body:has(.app-layout.tc-design),
 body:has(.welcome.tc-design),
+body:has(.splash.tc-design),
 body:has(.workspace) { max-width: none; }
