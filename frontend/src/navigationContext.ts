@@ -6,6 +6,12 @@ export const scanDestination = shallowRef<RouteLocationRaw>({ name: 'scan' });
 export const catalogDestination = shallowRef<RouteLocationRaw>({ name: 'knowledge' });
 export const catalogRoot = shallowRef<RouteLocationRaw>({ name: 'knowledge' });
 let catalogOrigin = false;
+const catalogStack: string[] = [];
+export function catalogBackDestination(): RouteLocationRaw | undefined {
+  if (!catalogOrigin) return undefined;
+  const id = catalogStack[catalogStack.length - 2];
+  return id ? { name: 'ingredient', params: { id } } : catalogRoot.value;
+}
 let catalogScroll = 0;
 export const navigationEpoch = shallowRef(0);
 let filters: Record<string, string> = {};
@@ -13,6 +19,7 @@ export function discardCatalogScroll(): void { catalogScroll = 0; navigationEpoc
 export function saveCatalogScroll(top: number): void { if (browserSession.value && catalogOrigin) catalogScroll = Math.max(0, Math.min(100000, top)); }
 export function takeCatalogScroll(): number { const top = browserSession.value ? catalogScroll : 0; catalogScroll = 0; return top; }
 export function resetNavigation(): void {
+  catalogStack.length = 0;
   scanDestination.value = { name: 'scan' };
   catalogDestination.value = { name: 'knowledge' };
   catalogOrigin = false;
@@ -37,6 +44,7 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
   }
   if (to.name === 'knowledge') {
     catalogOrigin = true;
+    catalogStack.length = 0;
     filters = {};
     if (['additives', 'foods'].includes(String(to.query.kind))) filters.kind = String(to.query.kind);
     if (['neutral', 'attention', 'restricted', 'unknown'].includes(String(to.query.status))) filters.status = String(to.query.status);
@@ -52,7 +60,16 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
       typeof saved === 'object' && 'name' in saved && saved.name === 'ingredient' &&
       'params' in saved && saved.params?.id === to.params.id;
     catalogOrigin = from.name === 'knowledge' || (from.name === 'ingredient' && catalogOrigin) || restored;
-    if (catalogOrigin) catalogDestination.value = { name: 'ingredient', params: { id: to.params.id } };
+    if (catalogOrigin) {
+      const id = to.params.id;
+      const existing = catalogStack.lastIndexOf(id);
+      if (existing >= 0) catalogStack.splice(existing + 1);
+      else {
+        catalogStack.push(id);
+        if (catalogStack.length > 32) catalogStack.shift();
+      }
+      catalogDestination.value = { name: 'ingredient', params: { id } };
+    }
     return;
   }
   catalogOrigin = false;

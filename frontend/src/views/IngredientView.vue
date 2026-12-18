@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { catalogBackDestination } from '@/navigationContext';
 import { catalogRoot } from '@/navigationContext';
 import SystemState from '@/components/ui/SystemState.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
@@ -60,6 +61,8 @@ function toggleFavorite() {
 }
 
 function goBack(): void {
+  const destination = catalogBackDestination();
+  if (destination) { void router.replace(destination); return; }
   const previous = router.options.history.state.back;
   if (typeof previous === 'string' && ["knowledge","scan-result","ingredient"].includes(String(router.resolve(previous).name))) {
     router.back();
