@@ -76,9 +76,9 @@ const { label, to, variant = 'default', sectionActive = false } = defineProps<Na
 }
 
 .navigation-item--accent .navigation-item__icon {
-  width: 52px;
-  height: 52px;
-  margin-top: -28px;
+  width: 48px;
+  height: 48px;
+  margin-top: 0;
   border-radius: 50%;
   color: var(--tc-on-primary, #ffffff);
   background-color: var(--tc-brand, #25a777);

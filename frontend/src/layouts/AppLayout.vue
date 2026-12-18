@@ -46,7 +46,7 @@ import BottomNavigation from '@/components/BottomNavigation.vue';
 .app-layout__content {
   padding-bottom: calc(72px + env(safe-area-inset-bottom));
 }
-.tc-design .app-layout__content { padding-bottom: calc(112px + env(safe-area-inset-bottom)); padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); min-width: 0; }
+.tc-design .app-layout__content { padding-bottom: 24px; padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); min-width: 0; }
 @media (min-width: 1024px) {
   .tc-design.app-layout { display: grid; grid-template-columns: 252px minmax(0, 1fr); align-items: start; }
   .tc-design .app-layout__content { grid-column: 2; grid-row: 1; padding-bottom: 0; }

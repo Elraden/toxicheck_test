@@ -1,3 +1,4 @@
+import { rememberNavigation } from "./navigationContext";
 import { createRouter, createWebHistory } from "vue-router";
 import SplashView from "./views/SplashView.vue";
 import WelcomeView from "./views/WelcomeView.vue";
@@ -120,3 +121,5 @@ export const router = createRouter({
     return savedPosition || { top: 0 };
   }
 });
+
+router.afterEach((to, from, failure) => { if (!failure) rememberNavigation(to, from); });
