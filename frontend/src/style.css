@@ -14,5 +14,7 @@ body {
   body { max-width: none; }
 }
 
-/* Only the modernized consumer shell opts out of the legacy mobile width. */
-body:has(.app-layout.tc-design) { max-width: none; }
+/* Modernized consumer, onboarding and workspace shells use the available viewport. */
+body:has(.app-layout.tc-design),
+body:has(.welcome.tc-design),
+body:has(.workspace) { max-width: none; }
