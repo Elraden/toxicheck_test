@@ -596,18 +596,18 @@ onBeforeUnmount(() => {
         Сканирование
       </h1>
 
-      <div class="scanner__modes">
+      <div class="scanner__modes" role="group" aria-label="Режим сканирования">
         <button type="button" class="scanner__mode" :class="{
           'scanner__mode--active':
             mode === 'barcode'
-        }" :disabled="modeSwitchDisabled" @click="selectMode('barcode')">
+        }" :aria-pressed="mode === 'barcode'" :disabled="modeSwitchDisabled" @click="selectMode('barcode')">
           Штрихкод
         </button>
 
         <button type="button" class="scanner__mode" :class="{
           'scanner__mode--active':
             mode === 'text'
-        }" :disabled="modeSwitchDisabled" @click="selectMode('text')">
+        }" :aria-pressed="mode === 'text'" :disabled="modeSwitchDisabled" @click="selectMode('text')">
           Состав
         </button>
       </div>
@@ -959,5 +959,27 @@ button:disabled { opacity: .55; cursor: default; }
 }
 @media (orientation: landscape) and (max-height: 600px) and (max-width: 700px) {
   .scanner__title { font-size: 16px; }
+}
+
+.scanner { background: var(--tc-canvas, #f6f8f7); color: var(--tc-text, #17201d); max-width: 960px; margin-inline: auto; }
+.scanner__header { grid-template-columns: 48px minmax(0, 1fr); }
+.scanner__back { width: 48px; height: 48px; color: var(--tc-text); }
+.scanner__title { color: var(--tc-text); font: var(--tc-font-title); }
+.scanner__modes { background: var(--tc-elevated); border: 1px solid var(--tc-subtle-border); }
+.scanner__mode { min-height: 48px; color: var(--tc-secondary); }
+.scanner__mode--active { background: var(--tc-brand); color: var(--tc-on-primary); font-weight: 600; }
+.scanner__message { color: var(--tc-secondary); }
+.scanner__action { min-height: var(--tc-primary-height); border-radius: var(--tc-radius-button); background: var(--tc-brand); color: var(--tc-on-primary); }
+.scanner__action--secondary { background: var(--tc-card); color: var(--tc-brand); border-color: var(--tc-brand); }
+.scanner__orientation button { width: 48px; height: 48px; background: var(--tc-card); color: var(--tc-text); border-color: var(--tc-subtle-border); }
+.scanner__orientation button[aria-pressed="true"] { background: var(--tc-brand); color: var(--tc-on-primary); border-color: var(--tc-brand); }
+.scanner-debug { background: var(--tc-card); color: var(--tc-secondary); border-color: var(--tc-subtle-border); }
+.scanner-debug__title { color: var(--tc-text); }
+@media (orientation: landscape) and (max-height: 600px) and (min-width: 701px) {
+  .scanner--text .scanner__header { grid-template-columns: 48px minmax(0, 1fr) auto 210px; }
+}
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 700px) {
+  .scanner--text .scanner__header { grid-template-columns: 48px minmax(0, 1fr); }
+  .scanner--text .scanner__modes, .scanner--text .scanner__header > .scanner__orientation { grid-column: 1 / -1; grid-row: auto; }
 }
 </style>

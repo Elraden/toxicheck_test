@@ -128,4 +128,10 @@ function handleZoomChange(event: Event): void {
   cursor: default;
   opacity: 0.5;
 }
+
+.camera-controls { background-color: rgb(23 32 29 / 90%); border-radius: 20px; }
+.camera-controls__zoom { min-width: 0; }
+.camera-controls__range { min-width: 0; min-height: 48px; }
+.camera-controls__torch { width: 48px; height: 48px; flex-basis: 48px; }
+.camera-controls :is(button, input):focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 </style>

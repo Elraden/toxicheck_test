@@ -5,17 +5,18 @@ import { useDesignTheme } from '@/design/theme';
 import '@/design/tokens.css';
 const route = useRoute();
 const { resolved } = useDesignTheme();
-const themed = computed(() => ['home', 'preferences', 'history', 'knowledge', 'ingredient', 'scan-result'].includes(String(route.name)));
+const scanning = computed(() => route.name === 'scan');
+const themed = computed(() => ['home', 'preferences', 'history', 'knowledge', 'ingredient', 'scan-result', 'scan'].includes(String(route.name)));
 import BottomNavigation from '@/components/BottomNavigation.vue';
 </script>
 
 <template>
-  <div class="app-layout" :class="{ 'tc-design': themed }" :data-theme="themed ? resolved : undefined">
+  <div class="app-layout" :class="{ 'tc-design': themed, 'app-layout--scanner': scanning }" :data-theme="themed ? resolved : undefined">
     <div class="app-layout__content">
       <RouterView />
     </div>
 
-    <BottomNavigation />
+    <BottomNavigation v-if="!scanning" />
 
   </div>
 </template>
@@ -38,4 +39,6 @@ import BottomNavigation from '@/components/BottomNavigation.vue';
   .tc-design .app-layout__content { grid-column: 2; grid-row: 1; padding-bottom: 0; }
   .tc-design :deep(.bottom-navigation) { grid-column: 1; grid-row: 1; }
 }
+.tc-design.app-layout--scanner { display: block; }
+.tc-design.app-layout--scanner .app-layout__content { padding-bottom: env(safe-area-inset-bottom); }
 </style>
