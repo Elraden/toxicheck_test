@@ -15,9 +15,9 @@ const status = computed(() => {
 </template>
 
 <style scoped>
-.safety-badge { display: inline-block; width: fit-content; max-width: 100%; padding: 5px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.safety-badge--unknown { color: #53616a; background: #edf0f2; }
-.safety-badge--neutral { color: #276b55; background: #e9f5ef; }
-.safety-badge--attention { color: #875607; background: #fff1d6; }
-.safety-badge--danger { color: #b03039; background: #ffe9e8; }
+.safety-badge { display: inline-block; width: fit-content; max-width: 100%; padding: 5px 8px; border-radius: 999px; border: 1px solid currentColor; font-size: .75rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.safety-badge--unknown { color: var(--tc-secondary, #53616a); background: var(--tc-elevated, #edf0f2); }
+.safety-badge--neutral { color: var(--tc-positive, #276b55); background: var(--tc-card, #e9f5ef); }
+.safety-badge--attention { color: var(--tc-caution, #875607); background: var(--tc-card, #fff1d6); }
+.safety-badge--danger { color: var(--tc-restricted, #b03039); background: var(--tc-card, #ffe9e8); }
 </style>

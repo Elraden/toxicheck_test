@@ -66,24 +66,26 @@ onBeforeUnmount(() => controller?.abort());
 </template>
 
 <style scoped>
-.exclusion-card { border: 1px solid #d8e2de; border-radius: 8px; background: white; overflow: hidden; cursor: pointer; }
-.exclusion-card--selected { border-color: #d67e8b; background: #fff4f5; }
+.exclusion-card { border: 1px solid var(--tc-subtle-border, #d8e2de); border-radius: 8px; background: var(--tc-card, white); overflow: hidden; cursor: pointer; }
+.exclusion-card--selected { border-color: var(--tc-restricted, #d67e8b); background: var(--tc-elevated, #fff4f5); }
 .exclusion-card__header { display: grid; grid-template-columns: minmax(0, 1fr) 52px; align-items: start; }
-.exclusion-card__select { display: flex; gap: 12px; min-width: 0; width: 100%; border: 0; padding: 16px; color: #17201d; background: transparent; text-align: left; font: inherit; cursor: pointer; }
-.exclusion-card__check { display: grid; place-items: center; width: 22px; height: 22px; flex: 0 0 auto; margin-top: 5px; border: 1px solid #bccdc5; border-radius: 5px; }
-.exclusion-card--selected .exclusion-card__check { border-color: #b42332; background: #b42332; color: white; }
+.exclusion-card__select { display: flex; gap: 12px; min-width: 0; width: 100%; border: 0; padding: 16px; color: var(--tc-text, #17201d); background: transparent; text-align: left; font: inherit; cursor: pointer; }
+.exclusion-card__check { display: grid; place-items: center; width: 22px; height: 22px; flex: 0 0 auto; margin-top: 5px; border: 1px solid var(--tc-secondary, #bccdc5); border-radius: 5px; }
+.exclusion-card--selected .exclusion-card__check { border-color: var(--tc-restricted, #b42332); background: var(--tc-restricted, #b42332); color: white; }
 .exclusion-card__identity { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
-.exclusion-card__code { font-size: 28px; line-height: 1.15; color: #205b49; }
+.exclusion-card__code { font-size: 28px; line-height: 1.15; color: var(--tc-brand, #205b49); }
 .exclusion-card__name { font-size: 14px; line-height: 1.5; font-weight: 600; }
 .exclusion-card__name--primary { font-size: 18px; }
-.exclusion-card__selected { font-size: 11px; color: #a52639; }
-.exclusion-card__expand { display: grid; place-items: center; width: 44px; height: 44px; margin-top: 9px; border: 0; background: transparent; color: #61756c; cursor: pointer; border-radius: 6px; }
-.exclusion-card__expand svg { transition: transform .15s; }
+.exclusion-card__selected { font-size: 11px; color: var(--tc-restricted, #a52639); }
+.exclusion-card__expand { display: grid; place-items: center; width: 48px; height: 48px; margin-top: 9px; border: 0; background: transparent; color: var(--tc-secondary, #61756c); cursor: pointer; border-radius: 6px; }
+.exclusion-card__expand svg { transition: transform var(--tc-motion-150, 150ms); }
 .rotated { transform: rotate(180deg); }
-.exclusion-card__details { margin: 0 16px; padding: 16px 0; border-top: 1px solid #d8e2de; font-size: 13px; line-height: 1.65; color: #43534c; overflow-wrap: anywhere; cursor: auto; }
+.exclusion-card__details { margin: 0 16px; padding: 16px 0; border-top: 1px solid var(--tc-subtle-border, #d8e2de); font-size: 13px; line-height: 1.65; color: var(--tc-secondary, #43534c); overflow-wrap: anywhere; cursor: auto; }
 .exclusion-card__details p { margin: 10px 0; white-space: pre-line; }
-.exclusion-card__details a, .exclusion-card__details button { color: #16684f; }
+.exclusion-card__details a, .exclusion-card__details button { color: var(--tc-brand, #16684f); }
 .exclusion-card__details button { background: transparent; border: 0; padding: 10px 0; font: inherit; cursor: pointer; }
-button:focus-visible { outline: 2px solid #218060; outline-offset: -3px; }
+button:focus-visible { outline: 2px solid var(--tc-focus, #218060); outline-offset: -3px; }
 .exclusion-card__select:disabled { opacity: .6; cursor: default; }
+.exclusion-card__select, .exclusion-card__details button { min-height: 48px; }
+@media (prefers-reduced-motion: reduce) { .exclusion-card__expand svg { transition: none; } }
 </style>

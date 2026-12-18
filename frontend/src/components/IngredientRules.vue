@@ -38,18 +38,18 @@ const items = computed(() => props.rules.map(rule => ({ rule, ...rulePresentatio
 
 <style scoped>
 .ingredient-rules { overflow-wrap: anywhere; }
-.rule { padding: 16px 0; border-bottom: 1px solid #dfe6e3; }
+.rule { padding: 16px 0; border-bottom: 1px solid var(--tc-subtle-border, #dfe6e3); }
 .rule h4 { font-size: 15px; line-height: 1.5; }
-.rule p { margin-top: 8px; font-size: 14px; line-height: 1.65; color: #52605a; }
-.rule .verification-note { color: #875607; font-size: 12px; }
-.rule summary { width: fit-content; padding: 12px 0; color: #24684f; cursor: pointer; font-size: 13px; line-height: 1.5; }
+.rule p { margin-top: 8px; font-size: 14px; line-height: 1.65; color: var(--tc-secondary, #52605a); }
+.rule .verification-note { color: var(--tc-caution, #875607); font-size: 12px; }
+.rule summary { width: fit-content; min-height: 48px; padding: 12px 0; color: var(--tc-brand, #24684f); cursor: pointer; font-size: 13px; line-height: 1.5; }
 .rule .rule-context { margin: 0 0 12px; font-size: 13px; white-space: pre-line; }
 .sources { list-style: none; margin: 0; padding: 0; }
-.source { margin-top: 12px; padding-left: 12px; border-left: 2px solid #cbded5; }
+.source { margin-top: 12px; padding-left: 12px; border-left: 2px solid var(--tc-subtle-border, #cbded5); }
 .source h5 { font-size: 13px; line-height: 1.6; }
 .source .source-location { font-size: 12px; margin: 6px 0; }
-.source a { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: #236c52; font-size: 13px; line-height: 1.5; }
+.source a { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; color: var(--tc-brand, #236c52); font-size: 13px; line-height: 1.5; }
 .source a svg { width: 14px; height: 14px; flex-shrink: 0; }
-.source small { display: block; color: #66736e; font-size: 11px; line-height: 1.6; }
-:is(a, summary):focus-visible { outline: 2px solid #25a777; outline-offset: 3px; }
+.source small { display: block; color: var(--tc-secondary, #66736e); font-size: 11px; line-height: 1.6; }
+:is(a, summary):focus-visible { outline: 2px solid var(--tc-focus, #25a777); outline-offset: 3px; }
 </style>
