@@ -582,7 +582,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="scanner" :class="{ 'scanner--text': mode === 'text' }">
+  <main class="scanner" :class="{ 'scanner--text': mode === 'text' }">
     <header class="scanner__header">
       <button
         type="button"
@@ -748,7 +748,7 @@ onBeforeUnmount(() => {
     </section>
 
 
-  </section>
+  </main>
 </template>
 
 <style scoped>
