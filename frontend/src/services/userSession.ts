@@ -78,14 +78,16 @@ export async function loginAdmin(login: string, password: string) {
     publish(await request<BrowserSession>('/auth/admin/login', {
       method: 'POST', headers: csrfHeaders(guest.csrf), body: JSON.stringify({ login, password })
     }));
+    channel?.postMessage('changed');
   });
 }
 export async function logoutAdmin(all = false) {
   await serialize(async () => {
     const state = await readSession();
-    if (!state.admin) return;
+    if (!state.admin) { channel?.postMessage('changed'); return; }
     publish(await request<BrowserSession>(`/auth/admin/logout?all_sessions=${all}`, {
       method: 'POST', headers: csrfHeaders(state.admin_csrf), body: '{}'
     }));
+    channel?.postMessage('changed');
   });
 }
