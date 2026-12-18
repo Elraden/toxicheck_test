@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SystemState from '@/components/ui/SystemState.vue';
 import { useDesignTheme, type ThemePreference } from '@/design/theme';
 import Card from '@/components/ui/Card.vue';
 import Input from '@/components/ui/Input.vue';
@@ -92,10 +93,10 @@ onBeforeUnmount(() => selectionController?.abort());
       <div class="ingredients-list">
         <ExclusionIngredientCard v-for="item in items" :key="item.id" :ingredient="item" :selected="selectedIdSet.has(item.id)" :disabled="!preferencesLoaded" @toggle="toggleIngredient(item)" />
       </div>
-      <p v-if="!loading && !error && total === 0" class="list-state">Ингредиенты не найдены</p>
+      <SystemState v-if="!loading && !error && total === 0" kind="empty" message="Ингредиенты не найдены" />
       <div ref="sentinel" class="list-state">
-        <p v-if="loading" role="status">Загружаем ингредиенты...</p>
-        <div v-else-if="error" role="alert"><p>{{ error }}</p><button class="text-button" @click="loadMore">Повторить</button></div>
+        <SystemState v-if="loading" kind="loading" message="Загружаем ингредиенты..." />
+        <SystemState v-else-if="error" kind="error" :message="String(error)"><button class="text-button" @click="loadMore">Повторить</button></SystemState>
         <button v-else-if="hasMore" class="text-button" @click="loadMore">Загрузить ещё</button>
         <span v-else-if="items.length" class="muted">Все ингредиенты загружены</span>
       </div>

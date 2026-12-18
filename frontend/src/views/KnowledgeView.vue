@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SystemState from '@/components/ui/SystemState.vue';
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ArrowLeft, BookOpen, ChevronRight, Search, X } from 'lucide-vue-next';
@@ -87,7 +88,7 @@ onBeforeUnmount(() => { clearTimeout(timer); });
           </li>
         </ul>
         <div ref="sentinel" class="catalog-state">
-          <p v-if="loading" role="status">Загружаем ингредиенты...</p>
+          <SystemState v-if="loading"  kind="loading" message="Загружаем ингредиенты..." />
           <div v-else-if="error" class="catalog-error" role="alert"><p>{{ error }}</p><button class="text-button" @click="loadMore">Повторить</button></div>
           <button v-else-if="hasMore" class="text-button" @click="loadMore">Загрузить ещё</button>
           <span v-else-if="items.length">Все ингредиенты загружены</span>
