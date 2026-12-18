@@ -129,7 +129,7 @@ onBeforeUnmount(() => { alive = false; clearTimeout(timer); controller?.abort();
       </fieldset>
       <p v-if="error" class="corrections__error" role="alert">{{ error }}</p>
       <label v-if="uncertain" class="corrections__confirmation"><input v-model="confirmed" type="checkbox" :disabled="saving">Состав проверен по этикетке</label>
-      <button class="corrections__save" type="submit" :disabled="saving || !changes.length || changes.length > 50 || (uncertain && !confirmed)">
+      <button class="corrections__save" type="submit" :aria-busy="saving" :disabled="saving || !changes.length || changes.length > 50 || (uncertain && !confirmed)">
         <Save :size="18" aria-hidden="true" />{{ saving ? 'Сохраняем...' : 'Сохранить и проверить' }}
       </button>
       <p v-if="changes.length > 50" class="corrections__error">За один раз можно сохранить до 50 исправлений.</p>
@@ -139,22 +139,27 @@ onBeforeUnmount(() => { alive = false; clearTimeout(timer); controller?.abort();
 </template>
 
 <style scoped>
-.corrections { padding-block: 16px; border-block: 1px solid #dfe6e3; }
+.corrections { padding-block: 16px; border-block: 1px solid var(--tc-subtle-border, #dfe6e3); }
 .corrections__header { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-h2 { font-size: 16px; color: #17201d; }
-h2 span { color: #747d80; margin-left: 6px; font-size: 13px; }
-.corrections__edit { display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; border: 0; background: transparent; color: #176c56; font: inherit; font-size: 12px; cursor: pointer; }
+h2 { font-size: 16px; color: var(--tc-text, #17201d); }
+h2 span { color: var(--tc-secondary, #747d80); margin-left: 6px; font-size: 13px; }
+.corrections__edit { display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; border: 0; background: transparent; color: var(--tc-brand, #176c56); font: inherit; font-size: 12px; cursor: pointer; }
 fieldset { min-width: 0; border: 0; padding: 0; display: grid; gap: 12px; }
-.correction-row { padding: 12px; border: 1px solid #d8dfe2; border-radius: 8px; background: white; min-width: 0; }
-.correction-row__raw { color: #7b4934; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; margin-bottom: 10px; }
-label { display: block; font-size: 12px; color: #5c6863; margin-bottom: 5px; }
-input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid #bfcac6; border-radius: 6px; font: inherit; font-size: 14px; }
-input:focus-visible { outline: 2px solid #218060; outline-offset: 2px; }
-.corrections__save { display: inline-flex; gap: 8px; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin-top: 12px; border: 0; border-radius: 8px; background: #19845f; color: white; padding: 10px; font: inherit; font-size: 14px; cursor: pointer; }
+.correction-row { padding: 12px; border: 1px solid var(--tc-subtle-border, #d8dfe2); border-radius: 8px; background: var(--tc-card, white); min-width: 0; }
+.correction-row__raw { color: var(--tc-caution, #7b4934); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; margin-bottom: 10px; }
+label { display: block; font-size: 12px; color: var(--tc-secondary, #5c6863); margin-bottom: 5px; }
+input { width: 100%; min-width: 0; min-height: 48px; padding: 8px 10px; border: 1px solid var(--tc-secondary, #bfcac6); border-radius: 12px; background: var(--tc-card, white); color: var(--tc-text, #17201d); font: inherit; font-size: 14px; }
+input:focus-visible { outline: 2px solid var(--tc-focus, #218060); outline-offset: 2px; }
+.corrections__save { display: inline-flex; gap: 8px; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin-top: 12px; border: 0; border-radius: 8px; background: var(--tc-brand, #19845f); color: var(--tc-on-primary, white); padding: 10px; font: inherit; font-size: 14px; cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
-.corrections__error { color: #b42332; font-size: 13px; margin-top: 10px; overflow-wrap: anywhere; }
-.corrections__hint { font-size: 13px; color: #52615b; }
+.corrections__error { color: var(--tc-restricted, #b42332); font-size: 13px; margin-top: 10px; overflow-wrap: anywhere; }
+.corrections__hint { font-size: 13px; color: var(--tc-secondary, #52615b); }
 #corrections-title { scroll-margin-top: 80px; }
 .corrections__confirmation { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .corrections__confirmation input { width: 20px; height: 20px; min-height: 20px; flex: 0 0 auto; }
+.corrections__edit, .corrections__confirmation { min-height: 48px; }
+.corrections__save { min-height: 52px; border-radius: 16px; }
+.correction-row { border-radius: 20px; }
+button:focus-visible { outline: 2px solid var(--tc-focus, #218060); outline-offset: 2px; }
+.corrections__confirmation input { accent-color: var(--tc-brand, #19845f); }
 </style>
