@@ -545,19 +545,22 @@ onBeforeUnmount(() => {
             </div>
           </dl>
 
-          <div class="ocr-debug__block">
-            <h3>Очищенный состав</h3>
-            <pre>{{ ocrDiagnostics.compositionText || 'Состав не определен' }}</pre>
-          </div>
+        </details>
 
-          <div v-if="ocrDiagnostics.allergensText" class="ocr-debug__block">
-            <h3>Аллергены</h3>
-            <pre>{{ ocrDiagnostics.allergensText }}</pre>
+        <details v-if="ocrDiagnostics" class="ocr-evidence">
+          <summary>Распознанный текст этикетки</summary>
+          <p class="ocr-evidence__note">Сверьте распознанный текст с упаковкой: OCR может ошибаться или пропускать фрагменты.</p>
+          <div class="ocr-evidence__block">
+            <h3>Состав по результатам распознавания</h3>
+            <p>{{ ocrDiagnostics.compositionText || 'Состав не определён' }}</p>
           </div>
-
-          <div class="ocr-debug__block">
-            <h3>Сырой ответ OCR</h3>
-            <pre>{{ ocrDiagnostics.rawText || 'OCR не вернул текст' }}</pre>
+          <div v-if="ocrDiagnostics.allergensText" class="ocr-evidence__block">
+            <h3>Распознанные сведения об аллергенах</h3>
+            <p>{{ ocrDiagnostics.allergensText }}</p>
+          </div>
+          <div class="ocr-evidence__block">
+            <h3>Исходный распознанный текст</h3>
+            <p>{{ ocrDiagnostics.rawText || 'OCR не вернул текст' }}</p>
           </div>
         </details>
 
@@ -842,30 +845,39 @@ onBeforeUnmount(() => {
   font-weight: 700;
 }
 
-.ocr-debug__block {
-  margin-top: 12px;
-}
-
-.ocr-debug__block h3 {
-  margin: 0 0 6px;
+.ocr-evidence {
+  min-width: 0;
+  padding: 0 var(--tc-space-16) var(--tc-space-12);
+  border: 1px solid var(--tc-subtle-border);
+  border-radius: var(--tc-radius-card);
+  background: var(--tc-card);
   color: var(--tc-text);
-  font-size: 12px;
-  line-height: 1.3;
 }
-
-.ocr-debug__block pre {
-  overflow: auto;
-  max-height: 180px;
+.ocr-evidence > summary {
+  font: var(--tc-font-headline);
+  box-sizing: border-box;
+}
+.ocr-evidence__note {
+  color: var(--tc-secondary);
+  font: var(--tc-font-subhead);
+}
+.ocr-evidence__block {
+  margin-top: var(--tc-space-16);
+  overflow-wrap: anywhere;
+}
+.ocr-evidence__block h3 {
+  margin: 0 0 var(--tc-space-8);
+  font: var(--tc-font-headline);
+}
+.ocr-evidence__block p {
   margin: 0;
-  padding: 10px;
-  border-radius: 8px;
-  color: #dbe7e2;
-  background-color: #14201c;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  line-height: 1.45;
+  padding: var(--tc-space-12);
+  border-radius: var(--tc-radius-input);
+  background: var(--tc-canvas);
+  color: var(--tc-text);
+  font: var(--tc-font-body);
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .risk-card {
