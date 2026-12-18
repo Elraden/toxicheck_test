@@ -2,6 +2,7 @@ import { shallowRef, watch } from 'vue';
 import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router';
 import { browserSession } from '@/services/userSession';
 
+export const scanDestination = shallowRef<RouteLocationRaw>({ name: 'scan' });
 export const catalogDestination = shallowRef<RouteLocationRaw>({ name: 'knowledge' });
 export const catalogRoot = shallowRef<RouteLocationRaw>({ name: 'knowledge' });
 let catalogOrigin = false;
@@ -12,6 +13,7 @@ export function discardCatalogScroll(): void { catalogScroll = 0; navigationEpoc
 export function saveCatalogScroll(top: number): void { if (browserSession.value && catalogOrigin) catalogScroll = Math.max(0, Math.min(100000, top)); }
 export function takeCatalogScroll(): number { const top = browserSession.value ? catalogScroll : 0; catalogScroll = 0; return top; }
 export function resetNavigation(): void {
+  scanDestination.value = { name: 'scan' };
   catalogDestination.value = { name: 'knowledge' };
   catalogOrigin = false;
   catalogScroll = 0;
@@ -27,6 +29,12 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
     return;
   }
   if (!browserSession.value) { resetNavigation(); return; }
+  // Only reproducible barcode results may be restored; OCR images and manual text
+  // are transient scanner state and must never be copied into navigation history.
+  if (to.name === 'scan') scanDestination.value = { name: 'scan' };
+  if (to.name === 'scan-result' && typeof to.params.barcode === 'string' && /^(?:[0-9]{8}|[0-9]{12,14})$/.test(to.params.barcode)) {
+    scanDestination.value = { name: 'scan-result', params: { barcode: to.params.barcode } };
+  }
   if (to.name === 'knowledge') {
     catalogOrigin = true;
     filters = {};
@@ -40,7 +48,7 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
   }
   if (to.name === 'ingredient' && typeof to.params.id === 'string') {
     const saved = catalogDestination.value;
-    const restored = ['home', 'history', 'preferences'].includes(String(from.name)) &&
+    const restored = ['home', 'history', 'preferences', 'scan', 'scan-result'].includes(String(from.name)) &&
       typeof saved === 'object' && 'name' in saved && saved.name === 'ingredient' &&
       'params' in saved && saved.params?.id === to.params.id;
     catalogOrigin = from.name === 'knowledge' || (from.name === 'ingredient' && catalogOrigin) || restored;

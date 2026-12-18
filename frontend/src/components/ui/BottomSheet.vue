@@ -4,18 +4,30 @@ defineProps<{ title: string }>();
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement | null>(null);
 let opener: HTMLElement | null = null;
+let marker = '';
+function onBack() { if (marker && history.state?.tcSheet !== marker) emit('close'); }
+function closeSheet() { emit('close'); }
 onMounted(() => {
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   dialog.value?.showModal();
+  marker = crypto.randomUUID();
+  history.pushState({ ...history.state, tcSheet: marker }, '', location.href);
+  window.addEventListener('popstate', onBack);
 });
 onBeforeUnmount(() => {
+  window.removeEventListener('popstate', onBack);
+  if (marker && history.state?.tcSheet === marker) {
+    const state = { ...history.state };
+    delete state.tcSheet;
+    history.replaceState(state, '', location.href);
+  }
   dialog.value?.close();
   if (opener?.isConnected) opener.focus({ preventScroll: true });
 });
 </script>
 <template>
-  <dialog ref="dialog" class="sheet" :aria-label="title" @cancel.prevent="emit('close')">
-    <header><h2>{{ title }}</h2><button autofocus type="button" @click="emit('close')">Закрыть</button></header>
+  <dialog ref="dialog" class="sheet" :aria-label="title" @cancel.prevent="closeSheet">
+    <header><h2>{{ title }}</h2><button autofocus type="button" @click="closeSheet">Закрыть</button></header>
     <slot />
   </dialog>
 </template>
