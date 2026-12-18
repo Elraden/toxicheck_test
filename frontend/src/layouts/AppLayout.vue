@@ -5,7 +5,7 @@ import { useDesignTheme } from '@/design/theme';
 import '@/design/tokens.css';
 const route = useRoute();
 const { resolved } = useDesignTheme();
-const themed = computed(() => ['home', 'preferences', 'history'].includes(String(route.name)));
+const themed = computed(() => ['home', 'preferences', 'history', 'knowledge', 'ingredient'].includes(String(route.name)));
 import BottomNavigation from '@/components/BottomNavigation.vue';
 </script>
 
