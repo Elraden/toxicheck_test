@@ -3,6 +3,7 @@ import { useDesignTheme } from '@/design/theme';
 import '@/design/tokens.css';
 const { resolved } = useDesignTheme();
 
+import IngredientSafetyBadge from '@/components/IngredientSafetyBadge.vue';
 import ToxiCheckLogo from '@/components/ToxiCheckLogo.vue';
 import { ref } from 'vue';
 const showGuide = ref(false);
@@ -62,7 +63,15 @@ import { ScanLine, Filter } from 'lucide-vue-next';
       <button type="button" class="welcome__button welcome__button--secondary" :aria-expanded="showGuide" aria-controls="welcome-guide" @click="showGuide = !showGuide">{{ showGuide ? 'Скрыть подсказку' : 'Как читать результаты' }}</button>
       <div v-show="showGuide" id="welcome-guide">
         <p>Оценка ингредиента и ваши личные ограничения отображаются отдельно. Читайте текст статуса и пояснения, а не только цвет.</p>
+        <ul class="welcome__legend">
+          <li><IngredientSafetyBadge severity="neutral" /> Зелёный: нет предупреждений по имеющейся оценке.</li>
+          <li><IngredientSafetyBadge severity="attention" /> Жёлтый: прочитайте пояснения.</li>
+          <li><IngredientSafetyBadge severity="avoid" /> Красный: имеются ограничения.</li>
+          <li><IngredientSafetyBadge severity="unknown" /> Оценки нет: данных недостаточно для вывода.</li>
+        </ul>
+        <p>Личные исключения учитываются отдельно. Отсутствие предупреждений не гарантирует безопасность для каждого человека.</p>
         <p>Доступ к камере запрашивается при сканировании.</p>
+        <button type="button" class="welcome__button welcome__button--secondary" @click="showGuide = false">Закрыть обучение</button>
       </div>
     </section>
     <nav class="welcome__actions" aria-label="Начало работы">
@@ -208,4 +217,6 @@ import { ScanLine, Filter } from 'lucide-vue-next';
 .welcome__guide { width: 100%; max-width: 720px; margin: 24px auto 0; }
 .welcome__guide button { width: 100%; cursor: pointer; }
 .welcome__guide p { color: var(--tc-secondary); font: var(--tc-font-body); }
+.welcome__legend { display: grid; gap: 12px; padding-inline-start: 20px; }
+.welcome__legend li { overflow-wrap: anywhere; }
 </style>

@@ -643,7 +643,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="scanner__actions">
-    <SystemState v-if="status === 'error'" kind="error" :message="message" />
+    <SystemState v-if="status === 'error'" :kind="message === 'Доступ к камере запрещён' ? 'permission' : 'error'" :message="message" />
     <p v-else class="scanner__message" role="status">{{ message }}</p>
 
     <button v-if="

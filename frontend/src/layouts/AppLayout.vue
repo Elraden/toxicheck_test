@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import AdminLayout from "./AdminLayout.vue";
 import ResearchLayout from "./ResearchLayout.vue";
-import { computed } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
+import SystemState from '@/components/ui/SystemState.vue';
+const offline = ref(false);
+function updateConnectivity() { offline.value = navigator.onLine === false; }
+onMounted(() => { updateConnectivity(); window.addEventListener('online', updateConnectivity); window.addEventListener('offline', updateConnectivity); });
+onBeforeUnmount(() => { window.removeEventListener('online', updateConnectivity); window.removeEventListener('offline', updateConnectivity); });
 import { useRoute } from 'vue-router';
 import { useDesignTheme } from '@/design/theme';
 import '@/design/tokens.css';
@@ -20,6 +25,7 @@ import BottomNavigation from '@/components/BottomNavigation.vue';
   <div v-else class="app-layout" :class="{ 'tc-design': themed, 'app-layout--scanner': scanning }" :data-theme="themed ? resolved : undefined">
     
     <div class="app-layout__content">
+      <SystemState v-if="offline" kind="offline" message="Устройство сообщает об отсутствии подключения к сети. Некоторые функции могут быть недоступны." />
       <RouterView />
     </div>
 
