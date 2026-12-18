@@ -4,6 +4,8 @@ import {
   ScanLine,
   Barcode,
   FileText,
+  BookOpen,
+  Filter,
   ChevronRight
 } from 'lucide-vue-next';
 </script>
@@ -26,11 +28,7 @@ import {
     </RouterLink>
 
     <section class="home__methods">
-      <RouterLink class="scan-method" :to="{ name: 'research' }">
-        <span class="scan-method__icon"><FileText :size="24" aria-hidden="true" /></span>
-        <span class="scan-method__content"><strong class="scan-method__title">Исследования ToxiCheck</strong><span class="scan-method__description">Проверить приложение и помочь с разметкой</span></span>
-        <ChevronRight :size="20" aria-hidden="true" />
-      </RouterLink>
+
       <h2 class="home__section-title">
         Способ проверки
       </h2>
@@ -75,6 +73,27 @@ import {
         </span>
 
         <ChevronRight class="scan-method__arrow" :size="20" aria-hidden="true" />
+      </RouterLink>
+    </section>
+    <section class="home__methods" aria-labelledby="home-tools">
+      <h2 id="home-tools" class="home__section-title">Каталог и настройки</h2>
+      <RouterLink class="scan-method" :to="{ name: 'knowledge' }">
+        <span class="scan-method__icon"><BookOpen :size="24" aria-hidden="true" /></span>
+        <span class="scan-method__content"><strong class="scan-method__title">Каталог ингредиентов</strong><span class="scan-method__description">Найти ингредиент и прочитать его оценку</span></span>
+        <ChevronRight class="scan-method__arrow" :size="20" aria-hidden="true" />
+      </RouterLink>
+      <RouterLink class="scan-method" :to="{ name: 'preferences' }">
+        <span class="scan-method__icon"><Filter :size="24" aria-hidden="true" /></span>
+        <span class="scan-method__content"><strong class="scan-method__title">Личные исключения</strong><span class="scan-method__description">Открыть настройки личных ограничений</span></span>
+        <ChevronRight class="scan-method__arrow" :size="20" aria-hidden="true" />
+      </RouterLink>
+    </section>
+    <section class="home__methods" aria-labelledby="home-research">
+      <h2 id="home-research" class="home__section-title">Участие в исследованиях</h2>
+      <RouterLink class="scan-method" :to="{ name: 'research' }">
+        <span class="scan-method__icon"><FileText :size="24" aria-hidden="true" /></span>
+        <span class="scan-method__content"><strong class="scan-method__title">Исследования ToxiCheck</strong><span class="scan-method__description">Проверить приложение и помочь с разметкой</span></span>
+        <ChevronRight :size="20" aria-hidden="true" />
       </RouterLink>
     </section>
   </main>
@@ -193,5 +212,18 @@ import {
 
 .scan-method:active {
   background-color: var(--tc-elevated);
+}
+.home__header { flex-wrap: wrap; gap: var(--tc-space-12); }
+.home__greeting { font: var(--tc-font-footnote); }
+.home__scan-button { padding: var(--tc-space-16); font: var(--tc-font-headline); border-radius: var(--tc-radius-button); text-align: center; }
+.home__scan-button svg { flex-shrink: 0; }
+.home__section-title { font: var(--tc-font-headline); }
+.scan-method { min-height: var(--tc-touch); box-sizing: border-box; border-radius: var(--tc-radius-card); }
+.scan-method__content { min-width: 0; overflow-wrap: anywhere; }
+.scan-method__title { font: var(--tc-font-headline); }
+.scan-method__description { font: var(--tc-font-subhead); }
+@media (min-width: 600px) {
+  .home__methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home__section-title { grid-column: 1 / -1; }
 }
 </style>
