@@ -442,7 +442,7 @@ onBeforeUnmount(()=>{
 <section class="lab">
   <header><RouterLink :to="{name:'admin'}">← Админ-режим</RouterLink><h1>Экспериментальный стенд</h1>
     <p>Реальная камера · Open Food Facts · OCR ToxiCheck</p></header>
-  <p v-if="loading">Проверяем доступ…</p>
+  <p v-if="loading" role="status">Проверяем доступ…</p>
   <p v-else-if="!authorized">Требуется <RouterLink :to="{name:'admin'}">вход администратора</RouterLink>.</p>
   <template v-else>
     <p class="notice">Пилот v3.2: пригодность ответа не означает подтверждённую точность состава. Качество изображения оценивайте отдельно от OCR.</p>
@@ -684,4 +684,9 @@ img{max-width:100%;object-fit:contain}summary{cursor:pointer;padding:10px 0}
 .events{max-height:300px;overflow:auto;font-size:12px;line-height:1.8;padding-left:20px}
 .task{border-top:1px solid #dce5e0;padding:12px 0;font-size:13px}.timing{display:grid;grid-template-columns:1fr auto;gap:8px;font-size:12px;margin:12px 0}.timing meter{width:100%;grid-column:1/-1}
 :focus-visible{outline:2px solid #187f5d;outline-offset:3px}
+/* Preserve camera-frame, video, preview and overlay geometry. */
+.lab h1,.lab h2,.lab legend,.lab .notice{overflow-wrap:anywhere}
+.lab .tabs{flex-wrap:wrap}
+.lab .tabs button{min-height:48px}
+.lab pre{overflow-wrap:anywhere}
 </style>

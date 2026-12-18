@@ -59,6 +59,9 @@ onMounted(()=>safely(async()=>{
 <style scoped>
 .reviews{padding:24px 18px;color:#17201d;overflow-wrap:anywhere}h1{font-size:23px;margin:16px 0}h2{font-size:18px}p{line-height:1.5;margin:12px 0}
 article{background:white;border:1px solid #dce5e0;border-radius:16px;padding:16px;margin:16px 0}.meta{font-size:12px;color:#52665a}.hazard{color:#923e18}
-button{padding:12px;border:0;border-radius:8px;background:#187f5d;color:white;min-height:44px;margin:4px 0;font:inherit;font-size:13px}button:disabled{opacity:.5}.actions{display:flex;gap:8px;flex-wrap:wrap}
+button{padding:12px;border:0;border-radius:8px;background:#187f5d;color:white;min-height:48px;margin:4px 0;font:inherit;font-size:13px}button:disabled{opacity:.5}.actions{display:flex;gap:8px;flex-wrap:wrap}
 label{display:grid;gap:8px;margin:10px 0}input,select{min-width:0;width:100%;padding:12px;border:1px solid #bdcec5;border-radius:8px;font:inherit}a{color:#167a5e}
+input,select{box-sizing:border-box;min-height:48px}
+.reviews :is(a,button,input,select):focus-visible{outline:2px solid #0969da;outline-offset:3px}
+.reviews{max-width:1120px;margin-inline:auto}
 </style>

@@ -40,3 +40,12 @@
 .research-shell :is(button,a,input,textarea,select,summary):focus-visible { outline: 3px solid #218761; outline-offset: 3px; }
 .research-shell .muted { color: #68786e; font-size: 13px; }
 @media (max-width: 480px) { .research-card { padding: 15px; } .research-list-row { flex-direction: column; gap: 5px; } }
+
+/* REM-11: presentation only; preserve experimental camera geometry. */
+.research-shell h1, .research-shell h2, .research-shell h3 { overflow-wrap: anywhere; }
+.research-shell :is(button, summary) { min-height: 48px; }
+.research-shell :is(button, a, input, select, textarea, summary):focus-visible { outline: 2px solid #0969da; outline-offset: 3px; }
+.research-shell .research-actions { flex-wrap: wrap; }
+.research-shell .research-card { min-width: 0; overflow-wrap: anywhere; }
+.research-shell .research-timer { font-variant-numeric: tabular-nums; }
+.research-shell .research-prewrap { overflow-wrap: anywhere; }
