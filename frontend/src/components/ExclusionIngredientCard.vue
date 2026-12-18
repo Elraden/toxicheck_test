@@ -71,7 +71,7 @@ onBeforeUnmount(() => controller?.abort());
 .exclusion-card__header { display: grid; grid-template-columns: minmax(0, 1fr) 52px; align-items: start; }
 .exclusion-card__select { display: flex; gap: 12px; min-width: 0; width: 100%; border: 0; padding: 16px; color: var(--tc-text, #17201d); background: transparent; text-align: left; font: inherit; cursor: pointer; }
 .exclusion-card__check { display: grid; place-items: center; width: 22px; height: 22px; flex: 0 0 auto; margin-top: 5px; border: 1px solid var(--tc-secondary, #bccdc5); border-radius: 5px; }
-.exclusion-card--selected .exclusion-card__check { border-color: var(--tc-restricted, #b42332); background: var(--tc-restricted, #b42332); color: white; }
+.exclusion-card--selected .exclusion-card__check { border-color: var(--tc-restricted, #b42332); background: var(--tc-restricted, #b42332); color: var(--tc-card, white); }
 .exclusion-card__identity { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .exclusion-card__code { font-size: 28px; line-height: 1.15; color: var(--tc-brand, #205b49); }
 .exclusion-card__name { font-size: 14px; line-height: 1.5; font-weight: 600; }

@@ -78,7 +78,7 @@ onBeforeUnmount(() => controller?.abort());
 </script>
 
 <template>
-  <section class="ingredient-screen">
+  <main class="ingredient-screen">
     <header class="detail-header">
       <button class="icon-button" aria-label="Назад" title="Назад" @click="goBack"><ArrowLeft /></button>
       <h1>Ингредиент</h1>
@@ -123,7 +123,7 @@ onBeforeUnmount(() => controller?.abort());
         </section>
       </div>
     </template>
-  </section>
+  </main>
 </template>
 
 <style scoped>

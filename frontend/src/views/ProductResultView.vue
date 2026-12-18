@@ -486,18 +486,13 @@ onBeforeUnmount(() => {
     </header>
 
     <main class="result-content">
-      <div v-if="isLoading" class="result-state" role="status">
-        Загружаем результат...
-      </div>
+      <SystemState v-if="isLoading" kind="loading" message="Загружаем результат..." />
 
-      <div v-else-if="loadError" class="result-state result-state--error" role="alert">
-        {{ loadError }}
+      <SystemState v-else-if="loadError" kind="error" :message="String(loadError)">
         <button type="button" class="risk-card__details" @click="ensureProductLoaded">Повторить загрузку</button>
-      </div>
+      </SystemState>
 
-      <div v-else-if="!product" class="result-state">
-        Результат сканирования пока пуст
-      </div>
+      <SystemState v-else-if="!product" kind="empty" message="Результат сканирования пока пуст" />
 
       <template v-else>
         <section class="product-card">

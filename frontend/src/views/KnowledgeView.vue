@@ -40,7 +40,7 @@ onBeforeUnmount(() => { clearTimeout(timer); });
 </script>
 
 <template>
-  <section class="knowledge-screen">
+  <main class="knowledge-screen">
     <header class="knowledge-header">
       <RouterLink :to="{ name: 'home' }" class="icon-button" aria-label="На главную" title="На главную"><ArrowLeft /></RouterLink>
       <h1>База знаний</h1>
@@ -94,7 +94,7 @@ onBeforeUnmount(() => { clearTimeout(timer); });
           <span v-else-if="items.length">Все ингредиенты загружены</span>
         </div>
     </div>
-  </section>
+  </main>
 </template>
 
 <style scoped>
