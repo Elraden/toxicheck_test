@@ -324,7 +324,8 @@ const correctionText = computed(() => compositionText.value || getString(ocrReco
 const correctionTokens = computed(() => analysis.value?.tokens ??
   getArray(ocrRecord.value, 'tokens').filter((item): item is string => typeof item === 'string'));
 
-function acceptCorrections(result: CorrectionsResponse): void {
+function acceptCorrections(result: CorrectionsResponse, sourceRequestId: string, sourceComposition: string): void {
+  if (route.name !== 'scan-result' || sourceRequestId !== correctionRequestId.value || sourceComposition !== correctionText.value) return;
   correctionsSaved.value += result.saved;
   scannerStore.setProductJson({ ...responseRoot.value,
     product: { ...product.value, ingredients_text: result.ingredientsText },
@@ -406,9 +407,9 @@ async function runAnalysis(): Promise<void> {
   analysisLoading.value = true;
   try {
     await loadPersonalPreferences();
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted || route.name !== 'scan-result') return;
     const result = await analyzeIngredients(compositionText.value, personalExclusions.value, controller.signal, ocrRecord.value && ocrRecord.value.composition_confirmed !== true ? 'ocr' : 'label');
-    if (!controller.signal.aborted) analysis.value = result;
+    if (!controller.signal.aborted && route.name === 'scan-result') analysis.value = result;
   } catch (error) {
     if (!controller.signal.aborted) {
       analysisError.value = error instanceof Error ? error.message : 'Не удалось проверить состав';
@@ -448,7 +449,7 @@ async function ensureProductLoaded(): Promise<void> {
   const storedCode = getString(storedProduct, 'code') || getString(root, 'code');
   if (root && (!code || code === storedCode)) return;
   scannerStore.setProductJson(null);
-  loadError.value = '';
+  scannerStore.ocrTiming = null;
   if (!code) return;
   isLoading.value = true;
   try {

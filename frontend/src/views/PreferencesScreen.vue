@@ -47,16 +47,18 @@ async function loadSelected() {
   } finally { if (!current.signal.aborted) selectedLoading.value = false; }
 }
 function toggleIngredient(item: IngredientSummary) {
+  if (!canEdit.value) return;
   selectedNames.value[item.id] = item;
   if (selectedIdSet.value.has(item.id)) removeIngredient(item.id);
   else setPersonalExclusions([...selectedIds.value, item.id]);
 }
 function removeIngredient(id: string) {
+  if (!canEdit.value) return;
   setPersonalExclusions(selectedIds.value.filter(value => value !== id));
 }
 function clearSelected() { if (canEdit.value && clearConfirmation.value) setPersonalExclusions([]); clearConfirmation.value = false; }
 watch(() => browserSession.value?.user?.id, () => { selectionController?.abort(); selectedNames.value = {}; selectedError.value = ''; selectedLoading.value = false; clearConfirmation.value = false; }, { flush: 'sync' });
-watch(preferencesLoaded, loaded => { if (loaded) void loadSelected(); });
+watch(preferencesLoaded, loaded => { if (loaded && !selectedLoading.value) void loadSelected(); });
 async function reloadPreferences() {
   try { await loadPersonalPreferences(true); await loadSelected(); } catch { /* The profile error is displayed below. */ }
 }

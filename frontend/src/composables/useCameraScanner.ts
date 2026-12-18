@@ -433,7 +433,15 @@ export function useCameraScanner() {
 
   function startBarcodeScanning(onDetected: BarcodeDetectedHandler): Promise<void> {
     const epoch = generation;
-    const task = barcodeTail.then(() => epoch === generation ? startBarcodeSession(onDetected, epoch) : undefined);
+    const task = barcodeTail.then(async () => {
+      if (epoch !== generation) return;
+      try { await startBarcodeSession(onDetected, epoch); }
+      catch (error) {
+        // No subsequent queued camera startup can run until this task settles.
+        try { scannerControls?.stop(); } finally { scannerControls = null; releaseMediaTracks(); }
+        if (epoch === generation) throw error;
+      }
+    });
     barcodeTail = task.catch(() => undefined);
     return task;
   }
@@ -513,7 +521,7 @@ export function useCameraScanner() {
 
             void Promise.resolve()
               .then(() =>
-                onDetected(detectedCode)
+                epoch === generation ? onDetected(detectedCode) : undefined
               )
               .catch((handlerError) => {
                 console.error(

@@ -13,7 +13,7 @@ const props = defineProps<{
   fragments?: IngredientFragment[];
   uncertain?: boolean;
 }>();
-const emit = defineEmits<{ corrected: [result: CorrectionsResponse] }>();
+const emit = defineEmits<{ corrected: [result: CorrectionsResponse, requestId: string, composition: string] }>();
 const editAll = ref(false);
 const confirmed = ref(false);
 const drafts = ref<Record<number, string>>({});
@@ -95,7 +95,7 @@ async function save(): Promise<void> {
     drafts.value = {};
     ids.clear();
     editAll.value = false;
-    emit('corrected', result);
+    emit('corrected', result, requestId, composition);
   } catch (reason) {
     if (alive) error.value = reason instanceof Error ? reason.message : 'Не удалось сохранить исправления';
   } finally {
