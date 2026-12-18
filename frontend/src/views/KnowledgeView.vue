@@ -5,6 +5,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { ArrowLeft, BookOpen, ChevronRight, Search, X } from 'lucide-vue-next';
 import IngredientSafetyBadge from '@/components/IngredientSafetyBadge.vue';
+import { personalExclusions, preferencesLoaded, loadPersonalPreferences } from '@/services/personalExclusions';
 import { useLazyIngredients } from '@/composables/useLazyIngredients';
 
 const route = useRoute();
@@ -45,6 +46,7 @@ function cancelOnKey(event: KeyboardEvent) { if (['ArrowUp','ArrowDown','PageUp'
 watch(navigationEpoch, cancelRestore, { flush: 'sync' });
 onBeforeRouteLeave(() => { cancelRestore(); saveCatalogScroll(route.query.q || route.query.kind || route.query.status ? 0 : window.scrollY); });
 onMounted(() => {
+  void loadPersonalPreferences().catch(() => {});
   if (!route.query.q && !route.query.kind && !route.query.status) restoreTop = takeCatalogScroll();
   window.addEventListener('wheel', cancelRestore, { passive: true });
   window.addEventListener('touchstart', cancelRestore, { passive: true });
@@ -98,6 +100,7 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
           </select>
         </div>
       </div>
+        <button v-if="query || kind !== 'all' || status !== 'all'" type="button" class="text-button" @click="query = ''; kind = 'all'; status = 'all'; navigate()">Сбросить фильтры</button>
         <p v-if="total !== null" class="catalog-count" role="status">Найдено: {{ total }}</p>
         <SystemState v-if="!loading && !error && total === 0" kind="empty" message="Ингредиенты не найдены" />
         <ul class="catalog-list">
@@ -108,6 +111,7 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
                 <h2>{{ item.name }}</h2>
                 <p v-if="item.category" class="catalog-category">{{ item.category }}</p>
                 <IngredientSafetyBadge :severity="item.severity" />
+                <span v-if="preferencesLoaded && personalExclusions.includes(item.id)" class="catalog-personal">Личное исключение</span>
               </div>
               <ChevronRight aria-hidden="true" />
             </RouterLink>
@@ -157,4 +161,6 @@ h1 { font: var(--tc-font-large-title); overflow-wrap: anywhere; }
 :is(button, a, select):focus-visible { outline: 2px solid var(--tc-focus); outline-offset: 3px; }
 .text-button { min-height: var(--tc-touch); }
 @media (min-width: 600px) { .catalog-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.catalog-personal { display: block; color: var(--tc-danger, #b91c1c); font-weight: 600; overflow-wrap: anywhere; }
+.catalog-item__body { min-width: 0; overflow-wrap: anywhere; }
 </style>

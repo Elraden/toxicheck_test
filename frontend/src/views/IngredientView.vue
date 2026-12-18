@@ -7,6 +7,7 @@ import { ArrowLeft, Heart, FileText, FlaskConical, Leaf, Info, ShieldQuestion } 
 import IngredientSafetyBadge from '@/components/IngredientSafetyBadge.vue';
 import IngredientRules from '@/components/IngredientRules.vue';
 import { getIngredient, type IngredientDetail } from '@/services/backendApi';
+import { personalExclusions, preferencesLoaded, loadPersonalPreferences } from '@/services/personalExclusions';
 import { alternativeNames } from '@/services/ingredientPresentation';
 
 const route = useRoute();
@@ -19,6 +20,7 @@ const favoriteKey = 'toxicheck.favorite-ingredients';
 const favorites = ref<string[]>(readFavorites());
 let controller: AbortController | undefined;
 const favorite = computed(() => ingredient.value ? favorites.value.includes(ingredient.value.id) : false);
+const personallyExcluded = computed(() => preferencesLoaded.value && !!ingredient.value && personalExclusions.value.includes(ingredient.value.id));
 const description = computed(() => ingredient.value?.full_description?.trim() || ingredient.value?.description?.trim());
 const functions = computed(() => ingredient.value?.functions.filter(value => value.trim()).join(', ') || ingredient.value?.category?.trim());
 const origins = computed(() => ingredient.value?.origins.filter(value => value.trim()).join(', '));
@@ -78,7 +80,7 @@ async function load() {
   }
 }
 
-watch(() => route.params.id, () => { favoriteError.value = ''; void load(); }, { immediate: true });
+watch(() => route.params.id, () => { favoriteError.value = ''; void load(); void loadPersonalPreferences().catch(() => {}); }, { immediate: true });
 onBeforeUnmount(() => controller?.abort());
 </script>
 
@@ -101,7 +103,11 @@ onBeforeUnmount(() => controller?.abort());
       <div class="detail-content">
         <section class="detail-section assessment-section">
           <ShieldQuestion class="section-icon section-icon--assessment" aria-hidden="true" />
-          <div><h3>Оценка</h3><IngredientSafetyBadge :severity="ingredient.severity" /><p>{{ assessmentText }}</p></div>
+          <div><h3>Регуляторная оценка</h3><IngredientSafetyBadge :severity="ingredient.severity" /><p>{{ assessmentText }}</p></div>
+        </section>
+        <section v-if="personallyExcluded" class="detail-section">
+          <ShieldQuestion class="section-icon" aria-hidden="true" />
+          <div><h3>Личное ограничение</h3><p class="personal-label">В ваших исключениях</p><p>Не изменяет регуляторную оценку.</p><RouterLink :to="{ name: 'preferences' }">Настройки исключений</RouterLink></div>
         </section>
         <section class="detail-section">
           <FileText class="section-icon section-icon--description" aria-hidden="true" />
@@ -122,9 +128,10 @@ onBeforeUnmount(() => controller?.abort());
           <Info class="section-icon" aria-hidden="true" />
           <div><details><summary>Другие названия ({{ aliases.length }})</summary><ul class="alias-list"><li v-for="alias in aliases" :key="alias">{{ alias }}</li></ul></details></div>
         </section>
-        <section v-if="ingredient.rules.length" class="rule-section">
+        <section class="rule-section">
           <h3>Условия применения</h3>
-          <IngredientRules :rules="ingredient.rules" />
+          <IngredientRules v-if="ingredient.rules.length" :rules="ingredient.rules" />
+          <p v-else>В справочнике нет сведений об условиях применения.</p>
         </section>
       </div>
     </template>
@@ -163,4 +170,6 @@ onBeforeUnmount(() => controller?.abort());
 :is(button, a, summary):focus-visible { outline: 2px solid var(--tc-focus); outline-offset: 3px; }
 .retry-button, .detail-content summary { min-height: var(--tc-touch); }
 .detail-content, .ingredient-identity { max-width: 900px; margin-inline: auto; }
+.personal-label { color: var(--tc-danger, #b91c1c); font-weight: 600; }
+.detail-section > div { min-width: 0; overflow-wrap: anywhere; }
 </style>
