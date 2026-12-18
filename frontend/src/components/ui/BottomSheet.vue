@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue';
+import { useRouter } from 'vue-router';
+const router = useRouter();
 defineProps<{ title: string }>();
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement | null>(null);
 let opener: HTMLElement | null = null;
 let marker = '';
 function onBack() { if (marker && history.state?.tcSheet !== marker) emit('close'); }
-function closeSheet() { emit('close'); }
+function closeSheet() {
+  if (marker && history.state?.tcSheet === marker) router.back();
+  else emit('close');
+}
 onMounted(() => {
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   dialog.value?.showModal();
   marker = crypto.randomUUID();
-  history.pushState({ ...history.state, tcSheet: marker }, '', location.href);
+  void router.push({ path: router.currentRoute.value.path, query: router.currentRoute.value.query, hash: router.currentRoute.value.hash, force: true, state: { tcSheet: marker } });
   window.addEventListener('popstate', onBack);
 });
 onBeforeUnmount(() => {
