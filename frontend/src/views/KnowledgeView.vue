@@ -43,7 +43,7 @@ let active = true;
 function cancelRestore() { restoreTop = 0; }
 function cancelOnKey(event: KeyboardEvent) { if (['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) cancelRestore(); }
 watch(navigationEpoch, cancelRestore, { flush: 'sync' });
-onBeforeRouteLeave(() => { saveCatalogScroll(route.query.q || route.query.kind || route.query.status ? 0 : window.scrollY); });
+onBeforeRouteLeave(() => { cancelRestore(); saveCatalogScroll(route.query.q || route.query.kind || route.query.status ? 0 : window.scrollY); });
 onMounted(() => {
   if (!route.query.q && !route.query.kind && !route.query.status) restoreTop = takeCatalogScroll();
   window.addEventListener('wheel', cancelRestore, { passive: true });
@@ -61,7 +61,7 @@ watch([loading, () => items.value.length], async () => {
     restoreTop = 0;
   } else void loadMore();
 }, { flush: 'post' });
-watch(() => route.fullPath, () => { restoreTop = 0; });
+watch(() => route.fullPath, cancelRestore, { flush: 'sync' });
 onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); window.removeEventListener('wheel', cancelRestore); window.removeEventListener('touchstart', cancelRestore); window.removeEventListener('pointerdown', cancelRestore); window.removeEventListener('keydown', cancelOnKey); });
 </script>
 

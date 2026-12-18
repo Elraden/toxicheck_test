@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { catalogRoot } from '@/navigationContext';
 import SystemState from '@/components/ui/SystemState.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -57,7 +58,7 @@ function goBack(): void {
     router.back();
     return;
   }
-  void router.replace({ name: 'knowledge' });
+  void router.replace(catalogRoot.value);
 }
 
 async function load() {

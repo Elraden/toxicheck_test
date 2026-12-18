@@ -3,6 +3,7 @@ import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router';
 import { browserSession } from '@/services/userSession';
 
 export const catalogDestination = shallowRef<RouteLocationRaw>({ name: 'knowledge' });
+export const catalogRoot = shallowRef<RouteLocationRaw>({ name: 'knowledge' });
 let catalogOrigin = false;
 let catalogScroll = 0;
 export const navigationEpoch = shallowRef(0);
@@ -15,6 +16,7 @@ export function resetNavigation(): void {
   catalogOrigin = false;
   catalogScroll = 0;
   filters = {};
+  catalogRoot.value = { name: 'knowledge' };
   navigationEpoch.value++;
 }
 watch([() => browserSession.value?.user?.id, () => browserSession.value?.admin?.id, () => browserSession.value === null], resetNavigation, { flush: 'sync' });
@@ -24,12 +26,14 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
     resetNavigation();
     return;
   }
+  if (!browserSession.value) { resetNavigation(); return; }
   if (to.name === 'knowledge') {
     catalogOrigin = true;
     filters = {};
     if (['additives', 'foods'].includes(String(to.query.kind))) filters.kind = String(to.query.kind);
     if (['neutral', 'attention', 'restricted', 'unknown'].includes(String(to.query.status))) filters.status = String(to.query.status);
-    catalogDestination.value = { name: 'knowledge', query: { ...filters } };
+    catalogRoot.value = { name: 'knowledge', query: { ...filters } };
+    catalogDestination.value = catalogRoot.value;
     return;
   }
   if (to.name === 'ingredient' && typeof to.params.id === 'string') {
