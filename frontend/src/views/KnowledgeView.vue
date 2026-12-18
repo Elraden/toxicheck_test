@@ -73,7 +73,7 @@ onBeforeUnmount(() => { clearTimeout(timer); });
         </div>
       </div>
         <p v-if="total !== null" class="catalog-count" role="status">Найдено: {{ total }}</p>
-        <p v-if="!loading && !error && total === 0" class="catalog-state">Ингредиенты не найдены</p>
+        <SystemState v-if="!loading && !error && total === 0" kind="empty" message="Ингредиенты не найдены" />
         <ul class="catalog-list">
           <li v-for="item in items" :key="item.id">
             <RouterLink :to="{ name: 'ingredient', params: { id: item.id } }" class="catalog-item">
@@ -89,7 +89,7 @@ onBeforeUnmount(() => { clearTimeout(timer); });
         </ul>
         <div ref="sentinel" class="catalog-state">
           <SystemState v-if="loading"  kind="loading" message="Загружаем ингредиенты..." />
-          <div v-else-if="error" class="catalog-error" role="alert"><p>{{ error }}</p><button class="text-button" @click="loadMore">Повторить</button></div>
+          <SystemState v-else-if="error" kind="error" :message="String(error)"><button class="text-button" @click="loadMore">Повторить</button></SystemState>
           <button v-else-if="hasMore" class="text-button" @click="loadMore">Загрузить ещё</button>
           <span v-else-if="items.length">Все ингредиенты загружены</span>
         </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SystemState from '@/components/ui/SystemState.vue';
 import {
   computed,
   onBeforeUnmount,
@@ -642,9 +643,8 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="scanner__actions">
-    <p class="scanner__message" role="status">
-      {{ message }}
-    </p>
+    <SystemState v-if="status === 'error'" kind="error" :message="message" />
+    <p v-else class="scanner__message" role="status">{{ message }}</p>
 
     <button v-if="
       mode === 'text' &&

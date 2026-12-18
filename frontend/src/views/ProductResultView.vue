@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SystemState from '@/components/ui/SystemState.vue';
 import {
   computed,
   nextTick,
@@ -582,11 +583,10 @@ onBeforeUnmount(() => {
             <RouterLink :to="{name:'ingredient',params:{id:String(flag.ingredientId)}}">{{flag.eCode}} {{flag.name}}</RouterLink>
           </p>
         </section>
-        <div v-if="analysisLoading" class="result-state" role="status">Проверяем состав по справочнику...</div>
-        <div v-else-if="analysisError" class="result-state result-state--error" role="alert">
-          <p>{{ analysisError }}</p>
+        <SystemState v-if="analysisLoading" kind="loading" message="Проверяем состав по справочнику..." />
+        <SystemState v-else-if="analysisError" kind="error" :message="String(analysisError)">
           <button type="button" class="risk-card__details" @click="runAnalysis">Повторить проверку</button>
-        </div>
+        </SystemState>
 
         <section v-if="isProductMissing" class="result-state result-state--empty">
           Товар не найден в базе Open Food Facts
@@ -676,7 +676,7 @@ onBeforeUnmount(() => {
           </div>
 
         </details>
-        <p v-if="!ingredientGroups.length && !analysisLoading && !analysisError" class="composition__empty">Нет подтверждённых ингредиентов.</p>
+        <SystemState v-if="!ingredientGroups.length && !analysisLoading && !analysisError" kind="empty" message="Нет подтверждённых ингредиентов." />
         </template>
 
         <p v-else-if="!isProductMissing" class="composition__empty">

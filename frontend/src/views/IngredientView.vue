@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SystemState from '@/components/ui/SystemState.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ArrowLeft, Heart, FileText, FlaskConical, Leaf, Info, ShieldQuestion } from 'lucide-vue-next';
@@ -83,8 +84,8 @@ onBeforeUnmount(() => controller?.abort());
       <h1>Ингредиент</h1>
       <button class="icon-button favorite-button" :disabled="!ingredient" :aria-pressed="favorite" :aria-label="favorite ? 'Убрать из избранного' : 'В избранное'" :title="favorite ? 'Убрать из избранного' : 'В избранное'" @click="toggleFavorite"><Heart :fill="favorite ? 'currentColor' : 'none'" /></button>
     </header>
-    <p v-if="loading" class="detail-state" role="status">Загружаем карточку...</p>
-    <div v-else-if="error" class="detail-state" role="alert"><p>{{ error }}</p><button class="retry-button" @click="load">Повторить</button></div>
+    <SystemState v-if="loading" kind="loading" message="Загружаем карточку..." />
+    <SystemState v-else-if="error" kind="error" :message="String(error)"><button class="retry-button" @click="load">Повторить</button></SystemState>
     <template v-else-if="ingredient">
       <div class="ingredient-identity">
         <span v-if="ingredient.code" class="ingredient-code">{{ ingredient.code }}</span>
