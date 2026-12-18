@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { useDesignTheme } from '@/design/theme';
+import '@/design/tokens.css';
+const { resolved } = useDesignTheme();
+
 import { onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import BaseSpinner from '@/components/ui/BaseSpinner.vue';
@@ -23,14 +27,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="splash">
+  <main class="splash tc-design" :data-theme="resolved">
     <div class="splash__info">
       <ToxiCheckLogo />
-      <h2 class="splash__title">ToxiCheck</h2>
+      <h1 class="splash__title">ToxiCheck</h1>
       <p>Проверяй состав за секунды</p>
     </div>
-    <BaseSpinner :size="28" :thickness="5" />
-  </div>
+    <div role="status" aria-label="Загрузка приложения"><BaseSpinner :size="28" :thickness="5" /></div>
+  </main>
 </template>
 
 <style scoped>
@@ -65,4 +69,8 @@ onBeforeUnmount(() => {
   font-size: 14px;
   text-decoration: none;
 }
+.splash { background: var(--tc-canvas); min-height: 100dvh; height: auto; padding: 24px; box-sizing: border-box; }
+.splash__title { color: var(--tc-text); font: var(--tc-font-large-title); }
+.splash__info { color: var(--tc-secondary); font: var(--tc-font-body); }
+@media (prefers-reduced-motion: reduce) { .splash :deep(*) { animation: none !important; } }
 </style>

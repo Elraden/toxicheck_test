@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import { useDesignTheme } from '@/design/theme';
+import '@/design/tokens.css';
+const { resolved } = useDesignTheme();
+
 import ToxiCheckLogo from '@/components/ToxiCheckLogo.vue';
 import { ScanLine, Filter } from 'lucide-vue-next';
 </script>
 
 <template>
-  <main class="welcome">
+  <main class="welcome tc-design" :data-theme="resolved">
     <header class="welcome__header">
       <ToxiCheckLogo color-bg="#E9F6F1" color-shield="#E9F6F1" shield-stroke="#25A777" />
 
@@ -180,4 +184,16 @@ import { ScanLine, Filter } from 'lucide-vue-next';
 .welcome__button--secondary:hover {
   background-color: #e9f6f1;
 }
+.welcome { padding: max(32px, env(safe-area-inset-top)) 24px max(32px, env(safe-area-inset-bottom)); }
+.welcome__header, .welcome__features, .welcome__actions { width: 100%; max-width: 720px; margin-inline: auto; }
+.welcome__title { color: var(--tc-text); font: var(--tc-font-large-title); }
+.welcome__description, .welcome-card__description { color: var(--tc-secondary); font: var(--tc-font-body); }
+.welcome-card { background: var(--tc-card); border: 1px solid var(--tc-subtle-border); border-radius: var(--tc-radius-card); }
+.welcome-card__icon { color: var(--tc-brand); background: var(--tc-elevated); }
+.welcome-card__title { color: var(--tc-text); font: var(--tc-font-headline); }
+.welcome__button { min-height: var(--tc-primary-height); border-radius: var(--tc-radius-button); border-color: var(--tc-brand); font: var(--tc-font-headline); padding: 12px; transition-duration: var(--tc-motion-150); }
+.welcome__button--primary, .welcome__button--primary:hover { background: var(--tc-brand); color: var(--tc-on-primary); }
+.welcome__button--secondary, .welcome__button--secondary:hover { background: var(--tc-card); color: var(--tc-brand); }
+.welcome__button:hover { text-decoration: underline; }
+@media (min-width: 600px) { .welcome__features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
