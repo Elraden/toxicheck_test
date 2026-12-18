@@ -315,6 +315,8 @@ const ocrHazards = computed(() => getArray(ocrRecord.value, 'flagged_hazards').f
 const outsideCodes = computed(() => getArray(ocrRecord.value, 'outside_composition_codes')
   .filter(code => !analysis.value?.matched.some(item => item.code === code)));
 const fallbackRequestId = crypto.randomUUID();
+const correctionEpoch = ref(0);
+watch(responseRoot, () => { correctionEpoch.value++; }, { flush: 'sync' });
 const correctionRequestId = computed(() => getString(ocrRecord.value, 'request_id') || fallbackRequestId);
 const needsConfirmation = computed(() => !!ocrRecord.value && ocrRecord.value.status !== 'success'
   && ocrRecord.value.composition_confirmed !== true);
@@ -696,7 +698,7 @@ onBeforeUnmount(() => {
         <p v-else-if="!isProductMissing" class="composition__empty">
           Состав не определен
         </p>
-        <IngredientCorrections v-if="ocrRecord && !analysisLoading && (analysis || needsConfirmation || !hasCompositionData)"
+        <IngredientCorrections :key="correctionEpoch" v-if="ocrRecord && !analysisLoading && (analysis || needsConfirmation || !hasCompositionData)"
           :request-id="correctionRequestId" :composition="correctionText" :tokens="correctionTokens"
           :fragments="analysis?.fragments"
           :unmatched="analysis?.unmatched ?? []" :uncertain="needsConfirmation || !hasCompositionData"

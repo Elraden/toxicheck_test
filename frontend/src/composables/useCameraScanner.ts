@@ -89,7 +89,8 @@ export function useCameraScanner() {
   const cameraCapabilities =
     ref<ExtendedCameraCapabilities | null>(null);
 
-  const codeReader = createCodeReader();
+  let generation = 0;
+  let barcodeTail: Promise<void> = Promise.resolve();
 
   let mediaStream: MediaStream | null = null;
   let cameraTrack: MediaStreamTrack | null = null;
@@ -180,6 +181,7 @@ export function useCameraScanner() {
       return;
     }
 
+    const epoch = generation;
     const previousZoom = scannerStore.zoom;
 
     const normalizedZoom = Math.min(
@@ -198,6 +200,7 @@ export function useCameraScanner() {
         zoom: normalizedZoom
       });
     } catch (error) {
+      if (epoch !== generation) return;
       scannerStore.setZoom(previousZoom);
 
       scannerStore.setScannerMessage(
@@ -219,6 +222,7 @@ export function useCameraScanner() {
       return;
     }
 
+    const epoch = generation;
     const nextValue =
       !scannerStore.torchEnabled;
 
@@ -227,8 +231,9 @@ export function useCameraScanner() {
         torch: nextValue
       });
 
-      scannerStore.setTorchEnabled(nextValue);
+      if (epoch === generation) scannerStore.setTorchEnabled(nextValue);
     } catch (error) {
+      if (epoch !== generation) return;
       scannerStore.setTorchEnabled(false);
 
       scannerStore.setScannerMessage(
@@ -300,7 +305,9 @@ export function useCameraScanner() {
       return;
     }
 
+    const epoch = generation;
     await enableContinuousFocus();
+    if (epoch !== generation) return;
 
     const zoomCapability =
       cameraCapabilities.value?.zoom;
@@ -339,6 +346,9 @@ export function useCameraScanner() {
       );
     }
 
+    const epoch = generation;
+    await barcodeTail;
+    if (epoch !== generation) return;
     const stream =
       await navigator.mediaDevices.getUserMedia(
         { audio: false, video: {
@@ -348,19 +358,24 @@ export function useCameraScanner() {
         } }
       );
 
+    if (epoch !== generation) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
     mediaStream = stream;
     video.srcObject = stream;
 
     try {
       await video.play();
+      if (epoch !== generation) return;
       await configureActiveStream();
     } catch (error) {
       stream
         .getTracks()
         .forEach((track) => track.stop());
 
-      video.srcObject = null;
-
+      if (video.srcObject === stream) video.srcObject = null;
+      if (epoch !== generation) return;
       throw error;
     }
   }
@@ -399,6 +414,7 @@ export function useCameraScanner() {
   }
 
   function stopCamera(): void {
+    generation++;
     try {
       scannerControls?.stop();
     } catch (error) {
@@ -415,9 +431,15 @@ export function useCameraScanner() {
     scannerStore.setScannerStarted(false);
   }
 
-  async function startBarcodeScanning(
-    onDetected: BarcodeDetectedHandler
-  ): Promise<void> {
+  function startBarcodeScanning(onDetected: BarcodeDetectedHandler): Promise<void> {
+    const epoch = generation;
+    const task = barcodeTail.then(() => epoch === generation ? startBarcodeSession(onDetected, epoch) : undefined);
+    barcodeTail = task.catch(() => undefined);
+    return task;
+  }
+
+  async function startBarcodeSession(onDetected: BarcodeDetectedHandler, epoch: number): Promise<void> {
+    const codeReader = createCodeReader();
     const video = videoElement.value;
 
     if (!video) {
@@ -434,14 +456,14 @@ export function useCameraScanner() {
       'Запускаем ZXing'
     );
 
-    scannerControls =
+    const controlsForSession =
       await codeReader.decodeFromConstraints(
         cameraConstraints,
 
         video,
 
         (result, error, controls) => {
-          if (resultHandled) {
+          if (epoch !== generation || resultHandled) {
             return;
           }
 
@@ -521,11 +543,14 @@ export function useCameraScanner() {
         }
       );
 
-    if (resultHandled) {
+    if (epoch !== generation || resultHandled) {
+      controlsForSession.stop();
+      if (epoch !== generation) releaseMediaTracks();
       return;
     }
-
+    scannerControls = controlsForSession;
     await configureActiveStream();
+    if (epoch !== generation || resultHandled) return;
 
     scannerStore.setScannerStarted(true);
     scannerStore.setScannerMessage(

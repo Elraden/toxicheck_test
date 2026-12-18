@@ -78,6 +78,8 @@ function search(index: number): void {
 
 async function save(): Promise<void> {
   if (saving.value || !changes.value.length || (props.uncertain && !confirmed.value)) return;
+  const requestId = props.requestId;
+  const composition = props.composition;
   saving.value = true;
   error.value = '';
   const corrections: IngredientCorrection[] = changes.value.map((row) => {
@@ -89,7 +91,7 @@ async function save(): Promise<void> {
   });
   try {
     const result = await saveIngredientCorrections(props.requestId, props.composition, corrections, personalExclusions.value);
-    if (!alive) return;
+    if (!alive || requestId !== props.requestId || composition !== props.composition) return;
     drafts.value = {};
     ids.clear();
     editAll.value = false;
