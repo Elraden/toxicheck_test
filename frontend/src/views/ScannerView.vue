@@ -112,7 +112,8 @@ function submitManual(): void {
   scannerStore.resetForNewScan();
   if (mode.value === 'barcode') { void loadProduct(value, session); return; }
   scannerStore.setProductJson({ status: 'success', source: 'manual_label', product: { product_name: 'Состав, введённый вручную', ingredients_text: value } });
-  void router.push({ name: 'scan-result' });
+  scannerStore.setStatus('loading', 'Открываем результат…');
+  void router.push({ name: 'scan-result' }).finally(() => { if (session === scanSession) scannerStore.setStatus('idle', 'Введите данные с упаковки'); });
 }
 
 function enterSelectedSource(): void {
@@ -427,11 +428,9 @@ async function startSelectedMode():
           )
       );
 
-      if (currentSession !== scanSession) {
-        stopCamera();
-        return;
-      }
+      if (currentSession !== scanSession) return;
 
+      if (status.value !== 'starting') return;
       scannerStore.setStatus(
         'scanning',
         'Наведите камеру на штрихкод'
@@ -442,10 +441,7 @@ async function startSelectedMode():
 
     await openCamera(orientation.value);
 
-    if (currentSession !== scanSession) {
-      stopCamera();
-      return;
-    }
+    if (currentSession !== scanSession) return;
 
     scannerStore.setStatus(
       'scanning',
@@ -505,11 +501,15 @@ async function handleNativeCameraChange(
 
   input.value = '';
 
-  if (!file) {
+  if (!file || manualEntry.value || modeSwitchDisabled.value || mode.value !== 'text') {
     return;
   }
 
   const currentSession = scanSession;
+  preparingImage.value = true;
+  pendingImage.value = '';
+  originalImage = '';
+  scannerStore.setCapturedImage('');
 
   try {
     const image =
@@ -532,11 +532,13 @@ async function handleNativeCameraChange(
         ? error.message
         : 'Не удалось обработать изображение'
     );
+  } finally {
+    if (currentSession === scanSession) preparingImage.value = false;
   }
 }
 
 function retryScanning(): void {
-  void startSelectedMode();
+  enterSelectedSource();
 }
 
 async function previewImage(image: string, source: 'browser_camera' | 'native_camera' | 'gallery'): Promise<void> {
@@ -548,6 +550,7 @@ async function previewImage(image: string, source: 'browser_camera' | 'native_ca
 }
 
 async function rotatePreview(turns: number): Promise<void> {
+  if (!originalImage || status.value === 'loading') return;
   const version = ++imageVersion;
   const nextRotation = rotation + turns;
   preparingImage.value = true;
@@ -558,7 +561,12 @@ async function rotatePreview(turns: number): Promise<void> {
     pendingImage.value = image;
     scannerStore.setCapturedImage(image);
   } catch {
-    if (version === imageVersion) scannerStore.setStatus('error', 'Не удалось открыть фото. Попробуйте JPEG или PNG.');
+    if (version === imageVersion) {
+      pendingImage.value = '';
+      originalImage = '';
+      scannerStore.setCapturedImage('');
+      scannerStore.setStatus('error', 'Не удалось открыть фото. Попробуйте JPEG или PNG.');
+    }
   } finally {
     if (version === imageVersion) preparingImage.value = false;
   }
@@ -673,7 +681,7 @@ onBeforeUnmount(() => {
           Состав
         </button>
       </div>
-    <div v-if="!manualEntry && mode === 'text' && !pendingImage" class="scanner__orientation" role="group" aria-label="Ориентация фото">
+    <div v-if="!manualEntry && !galleryOnly && mode === 'text' && !pendingImage" class="scanner__orientation" role="group" aria-label="Ориентация фото">
       <button type="button" :aria-pressed="orientation === 'landscape'" :disabled="modeSwitchDisabled" title="Горизонтально" aria-label="Горизонтально" @click="selectOrientation('landscape')"><RectangleHorizontal /></button>
       <button type="button" :aria-pressed="orientation === 'portrait'" :disabled="modeSwitchDisabled" title="Вертикально" aria-label="Вертикально" @click="selectOrientation('portrait')"><Smartphone /></button>
     </div>
@@ -730,7 +738,7 @@ onBeforeUnmount(() => {
       Сфотографировать состав нативной камерой
     </button>
 
-    <button v-if="galleryOnly && !pendingImage" type="button" class="scanner__action scanner__action--secondary" :disabled="modeSwitchDisabled" @click="retryScanning">Открыть камеру</button>
+    <button v-if="galleryOnly && !pendingImage" type="button" class="scanner__action scanner__action--secondary" :disabled="modeSwitchDisabled" @click="startSelectedMode">Открыть камеру</button>
     <button v-if="mode==='text' && !pendingImage" type="button" class="scanner__action scanner__action--secondary" :disabled="modeSwitchDisabled" @click="galleryInput?.click()">Выбрать из галереи</button>
     <input ref="galleryInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="handleNativeCameraChange($event,'gallery')">
     <template v-if="pendingImage">

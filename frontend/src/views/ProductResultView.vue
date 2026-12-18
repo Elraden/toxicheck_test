@@ -439,6 +439,7 @@ function goBack(): void {
 async function ensureProductLoaded(): Promise<void> {
   const requestId = ++productRequestId;
   isLoading.value = false;
+  loadError.value = '';
   const code = getRouteBarcode();
   const root = isRecord(productJson.value) ? productJson.value : null;
   const storedProduct = isRecord(root?.product) ? root.product : root;
