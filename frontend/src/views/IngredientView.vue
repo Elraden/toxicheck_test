@@ -7,7 +7,7 @@ import { ArrowLeft, Heart, FileText, FlaskConical, Leaf, Info, ShieldQuestion } 
 import IngredientSafetyBadge from '@/components/IngredientSafetyBadge.vue';
 import IngredientRules from '@/components/IngredientRules.vue';
 import { getIngredient, type IngredientDetail } from '@/services/backendApi';
-import { personalExclusions, preferencesLoaded, loadPersonalPreferences } from '@/services/personalExclusions';
+import { personalExclusions, preferencesLoaded, preferencesSaving, preferencesError, setPersonalExclusions, savePersonalPreferences, loadPersonalPreferences } from '@/services/personalExclusions';
 import { alternativeNames } from '@/services/ingredientPresentation';
 
 const route = useRoute();
@@ -35,6 +35,11 @@ const assessmentText = computed(() => {
   return 'Есть ограничения или предупреждения.';
 });
 
+function toggleExclusion() {
+  if (!ingredient.value || !preferencesLoaded.value || preferencesSaving.value || preferencesError.value) return;
+  const id = ingredient.value.id;
+  setPersonalExclusions(personallyExcluded.value ? personalExclusions.value.filter(value => value !== id) : [...personalExclusions.value, id]);
+}
 function readFavorites(): string[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(favoriteKey) || '[]');
@@ -105,9 +110,9 @@ onBeforeUnmount(() => controller?.abort());
           <ShieldQuestion class="section-icon section-icon--assessment" aria-hidden="true" />
           <div><h3>Регуляторная оценка</h3><IngredientSafetyBadge :severity="ingredient.severity" /><p>{{ assessmentText }}</p></div>
         </section>
-        <section v-if="personallyExcluded" class="detail-section">
+        <section class="detail-section">
           <ShieldQuestion class="section-icon" aria-hidden="true" />
-          <div><h3>Личное ограничение</h3><p class="personal-label">В ваших исключениях</p><p>Не изменяет регуляторную оценку.</p><RouterLink :to="{ name: 'preferences' }">Настройки исключений</RouterLink></div>
+          <div><h3>Личное ограничение</h3><p v-if="personallyExcluded" class="personal-label">В ваших исключениях</p><p v-if="!preferencesLoaded">Личные настройки недоступны или загружаются.</p><button class="retry-button" :disabled="!preferencesLoaded || preferencesSaving || !!preferencesError" :aria-pressed="personallyExcluded" @click="toggleExclusion">{{ personallyExcluded ? "Убрать исключение" : "Добавить исключение" }}</button><p v-if="preferencesSaving" role="status">Сохранение…</p><p v-if="preferencesError" role="alert">{{ preferencesError }}</p><button v-if="preferencesError || !preferencesLoaded" class="retry-button" :disabled="preferencesSaving" @click="preferencesLoaded ? savePersonalPreferences() : loadPersonalPreferences().catch(() => {})">Повторить</button><p>Не изменяет регуляторную оценку.</p><RouterLink :to="{ name: 'preferences' }">Настройки исключений</RouterLink></div>
         </section>
         <section class="detail-section">
           <FileText class="section-icon section-icon--description" aria-hidden="true" />
@@ -170,6 +175,6 @@ onBeforeUnmount(() => controller?.abort());
 :is(button, a, summary):focus-visible { outline: 2px solid var(--tc-focus); outline-offset: 3px; }
 .retry-button, .detail-content summary { min-height: var(--tc-touch); }
 .detail-content, .ingredient-identity { max-width: 900px; margin-inline: auto; }
-.personal-label { color: var(--tc-danger, #b91c1c); font-weight: 600; }
+.personal-label { color: var(--tc-restricted); font-weight: 600; }
 .detail-section > div { min-width: 0; overflow-wrap: anywhere; }
 </style>

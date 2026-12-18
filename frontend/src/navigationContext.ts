@@ -32,6 +32,7 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
     filters = {};
     if (['additives', 'foods'].includes(String(to.query.kind))) filters.kind = String(to.query.kind);
     if (['neutral', 'attention', 'restricted', 'unknown'].includes(String(to.query.status))) filters.status = String(to.query.status);
+    // Search text is deliberately not retained across tabs: it may contain personal data.
     catalogRoot.value = { name: 'knowledge', query: { ...filters } };
     catalogDestination.value = catalogRoot.value;
     return;

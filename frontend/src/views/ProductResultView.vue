@@ -26,6 +26,8 @@ import {
 import { getProductByBarcode } from '@/services/openFoodFacts';
 import { useScannerStore } from '@/stores/scanner';
 import { analyzeIngredients, type IngredientAnalysis, type IngredientRule, type CorrectionsResponse } from '@/services/backendApi';
+import BottomSheet from '@/components/ui/BottomSheet.vue';
+import IngredientRules from '@/components/IngredientRules.vue';
 import IngredientCorrections from '@/components/IngredientCorrections.vue';
 import { loadPersonalPreferences, personalExclusions } from '@/services/personalExclusions';
 
@@ -73,6 +75,8 @@ const analysis = ref<IngredientAnalysis | null>(null);
 const analysisLoading = ref(false);
 const analysisError = ref('');
 const showReasons = ref(false);
+const quickIngredient = ref<IngredientItem | null>(null);
+watch(() => route.fullPath, () => { quickIngredient.value = null; });
 const correctionsSaved = ref(0);
 let analysisController: AbortController | undefined;
 let productRequestId = 0;
@@ -396,6 +400,7 @@ function sourceUrl(value: string | null | undefined): string | undefined {
 }
 
 async function runAnalysis(): Promise<void> {
+  quickIngredient.value = null;
   analysisController?.abort();
   const controller = new AbortController();
   analysisController = controller;
@@ -648,10 +653,10 @@ onBeforeUnmount(() => {
             <article v-for="item in group.items" :key="item.id" class="ingredient-card">
               <div class="ingredient-card__main">
                 <h3 class="ingredient-card__name">
-                  <RouterLink v-if="item.matchedBy" :to="{ name: 'ingredient', params: { id: item.id } }" class="ingredient-card__link">
+                  <button v-if="item.matchedBy" type="button" class="ingredient-card__link" @click="quickIngredient = item">
                     {{ item.name }}
                     <ChevronRight class="ingredient-card__arrow" aria-hidden="true" />
-                  </RouterLink>
+                  </button>
                   <template v-else>{{ item.name }}</template>
                 </h3>
 
@@ -707,6 +712,13 @@ onBeforeUnmount(() => {
         <p v-if="correctionsSaved" class="correction-saved" role="status">Исправления сохранены: {{ correctionsSaved }}</p>
       </template>
     </main>
+    <BottomSheet v-if="quickIngredient" :title="quickIngredient.name" @close="quickIngredient = null">
+      <p v-if="quickIngredient.code">{{ quickIngredient.code }}</p>
+      <p v-if="quickIngredient.matchedBy === 'similarity'">Возможное совпадение. Сверьте с этикеткой.</p>
+      <IngredientRules v-if="quickIngredient.rules.length" :rules="quickIngredient.rules" />
+      <p v-else>В результате нет сведений об условиях применения.</p>
+      <RouterLink :to="{ name: 'ingredient', params: { id: quickIngredient.id } }">Полная карточка ингредиента</RouterLink>
+    </BottomSheet>
   </section>
 </template>
 
@@ -1006,7 +1018,7 @@ onBeforeUnmount(() => {
   padding: 10px 32px 10px 12px;
 }
 
-.ingredient-card__link { color: inherit; text-decoration: none; }
+.ingredient-card__link { color: inherit; text-decoration: none; font: inherit; text-align: left; border: 0; background: transparent; padding: 0; min-height: 48px; cursor: pointer; }
 .ingredient-card__link::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }
 .ingredient-card__link:focus-visible { outline: none; }
 .ingredient-card__link:focus-visible::after { outline: 2px solid var(--tc-focus); outline-offset: 2px; }
