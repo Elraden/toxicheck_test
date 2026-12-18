@@ -69,3 +69,16 @@
 @supports not (backdrop-filter: blur(20px)) {
   .tc-design { --tc-glass: var(--tc-glass-solid); --tc-glass-filter: none; }
 }
+
+.tc-design {
+  --tc-font-large-title: 700 2.125rem/2.5625rem system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --tc-font-title: 700 1.75rem/2.125rem system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --tc-font-title2: 600 1.375rem/1.75rem system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --tc-font-headline: 600 1.0625rem/1.375rem system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --tc-font-body: 400 1.0625rem/1.5rem system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --tc-font-callout: 400 1rem/1.375rem system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --tc-font-subhead: 400 0.9375rem/1.25rem system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --tc-font-footnote: 400 0.8125rem/1.125rem system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --tc-font-caption: 400 0.75rem/1rem system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font: var(--tc-font-body);
+}

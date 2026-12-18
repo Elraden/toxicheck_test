@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Badge from '@/components/ui/Badge.vue';
 import {
   ScanLine,
   Barcode,
@@ -15,7 +16,7 @@ import {
         <h1 class="home__title">ToxiCheck</h1>
       </div>
 
-      <span class="home__plan">Free</span>
+      <Badge>Free</Badge>
     </header>
 
     <RouterLink class="home__scan-button" :to="{ name: 'scan' }">
@@ -84,7 +85,7 @@ import {
   min-height: 100%;
   box-sizing: border-box;
   padding: 24px;
-  background-color: #f8faf9;
+  background-color: var(--tc-canvas);
 }
 
 .home__header {
@@ -96,25 +97,17 @@ import {
 
 .home__greeting {
   margin: 0 0 4px;
-  color: #87938f;
+  color: var(--tc-secondary);
   font-size: 13px;
 }
 
 .home__title {
   margin: 0;
-  color: #17201d;
-  font-size: 24px;
-  line-height: 1.2;
+  color: var(--tc-text);
+  font: var(--tc-font-title);
 }
 
-.home__plan {
-  padding: 6px 12px;
-  border-radius: 999px;
-  color: #25a777;
-  background-color: #e9f6f1;
-  font-size: 12px;
-  font-weight: 600;
-}
+
 
 .home__scan-button {
   display: flex;
@@ -125,8 +118,8 @@ import {
   min-height: 56px;
   border-radius: 14px;
 
-  color: #ffffff;
-  background-color: #25a777;
+  color: var(--tc-on-primary);
+  background-color: var(--tc-brand);
 
   font-size: 16px;
   font-weight: 600;
@@ -142,7 +135,7 @@ import {
 
 .home__section-title {
   margin: 0 0 4px;
-  color: #17201d;
+  color: var(--tc-text);
   font-size: 17px;
 }
 
@@ -152,11 +145,11 @@ import {
   gap: 14px;
 
   padding: 16px;
-  border: 1px solid #e1e7e4;
+  border: 1px solid var(--tc-subtle-border);
   border-radius: 14px;
 
   color: inherit;
-  background-color: #ffffff;
+  background-color: var(--tc-card);
   text-decoration: none;
 }
 
@@ -169,8 +162,8 @@ import {
   height: 44px;
   border-radius: 12px;
 
-  color: #25a777;
-  background-color: #e9f6f1;
+  color: var(--tc-brand);
+  background-color: var(--tc-elevated);
 }
 
 .scan-method__content {
@@ -181,21 +174,21 @@ import {
 }
 
 .scan-method__title {
-  color: #17201d;
+  color: var(--tc-text);
   font-size: 15px;
 }
 
 .scan-method__description {
-  color: #87938f;
+  color: var(--tc-secondary);
   font-size: 13px;
 }
 
 .scan-method__arrow {
   flex-shrink: 0;
-  color: #a5afab;
+  color: var(--tc-secondary);
 }
 
 .scan-method:active {
-  background-color: #f0f7f4;
+  background-color: var(--tc-elevated);
 }
 </style>
