@@ -1,22 +1,33 @@
-import { shallowRef } from 'vue';
+import { shallowRef, watch } from 'vue';
 import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router';
+import { browserSession } from '@/services/userSession';
 
-// Only public catalog navigation is restorable. Never retain result routes,
-// query strings, captured images, or research context.
 export const catalogDestination = shallowRef<RouteLocationRaw>({ name: 'knowledge' });
+let catalogOrigin = false;
+export function resetNavigation(): void {
+  catalogDestination.value = { name: 'knowledge' };
+  catalogOrigin = false;
+}
+watch(() => [browserSession.value?.user?.id, browserSession.value?.admin?.id, browserSession.value === null], resetNavigation, { flush: 'sync' });
+
 export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocationNormalized): void {
-  const consumer = ['home', 'history', 'preferences', 'knowledge', 'ingredient', 'scan', 'scan-result'];
-  if (!consumer.includes(String(to.name))) {
+  if (!['home', 'history', 'preferences', 'knowledge', 'ingredient', 'scan', 'scan-result'].includes(String(to.name))) {
+    resetNavigation();
+    return;
+  }
+  if (to.name === 'knowledge') {
+    catalogOrigin = true;
     catalogDestination.value = { name: 'knowledge' };
     return;
   }
-  if (to.name === 'knowledge') catalogDestination.value = { name: 'knowledge' };
-  if (to.name === 'ingredient' && (from.name === 'knowledge' || from.name === 'ingredient') &&
-      typeof to.params.id === 'string' && from.name !== 'scan-result') {
-    // A detail reached from a result is not a catalog stack entry.
-    if (from.name === 'knowledge' || (typeof catalogDestination.value === 'object' &&
-        'name' in catalogDestination.value && catalogDestination.value.name === 'ingredient')) {
-      catalogDestination.value = { name: 'ingredient', params: { id: to.params.id } };
-    }
+  if (to.name === 'ingredient' && typeof to.params.id === 'string') {
+    const saved = catalogDestination.value;
+    const restored = ['home', 'history', 'preferences'].includes(String(from.name)) &&
+      typeof saved === 'object' && 'name' in saved && saved.name === 'ingredient' &&
+      'params' in saved && saved.params?.id === to.params.id;
+    catalogOrigin = from.name === 'knowledge' || (from.name === 'ingredient' && catalogOrigin) || restored;
+    if (catalogOrigin) catalogDestination.value = { name: 'ingredient', params: { id: to.params.id } };
+    return;
   }
+  catalogOrigin = false;
 }

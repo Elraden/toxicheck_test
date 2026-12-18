@@ -33,7 +33,7 @@ import { catalogDestination } from '@/navigationContext';
       </template>
     </BottomNavigationItem>
 
-    <BottomNavigationItem label="База знаний" :to="route.name === 'ingredient' ? { name: 'knowledge' } : catalogDestination" :section-active="route.name === 'ingredient'">
+    <BottomNavigationItem label="База знаний" :to="catalogDestination" :section-active="route.name === 'ingredient'">
       <template #icon>
         <BookOpen />
       </template>
@@ -67,7 +67,7 @@ import { catalogDestination } from '@/navigationContext';
   background-color: var(--tc-glass-solid, #ffffff);
   border: 1px solid var(--tc-subtle-border, #dfe6e3);
 }
-.tc-design .bottom-navigation { position: sticky; bottom: 0; margin-bottom: env(safe-area-inset-bottom); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); width: calc(100% - 24px); min-height: 72px; flex-wrap: wrap; padding: 8px; border-radius: var(--tc-radius-tab); background: var(--tc-glass); backdrop-filter: var(--tc-glass-filter); }
+.tc-design .bottom-navigation { position: relative; bottom: auto; left: auto; right: auto; margin-bottom: env(safe-area-inset-bottom); width: calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right))); min-height: 72px; flex-wrap: wrap; padding: 8px; border-radius: var(--tc-radius-tab); background: var(--tc-glass); backdrop-filter: var(--tc-glass-filter); }
 @media (min-width: 1024px) {
   .tc-design .bottom-navigation { position: sticky; top: 16px; bottom: auto; left: auto; right: auto; width: 220px; flex-wrap: nowrap; max-width: none; flex-direction: column; align-items: stretch; margin: 16px; align-self: start; max-height: calc(100dvh - 32px); overflow-y: auto; }
 }
