@@ -70,6 +70,9 @@ const route = useRoute();
 @media (min-width: 1024px) {
   .tc-design .bottom-navigation { position: sticky; top: 16px; bottom: auto; left: auto; right: auto; width: 220px; max-width: none; flex-direction: column; align-items: stretch; margin: 16px; align-self: start; max-height: calc(100dvh - 32px); overflow-y: auto; }
 }
+@media (max-width: 359px) {
+  .tc-design .bottom-navigation { padding-inline: 2px; }
+}
 </style>
 
 <style scoped>

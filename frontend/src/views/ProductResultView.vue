@@ -426,14 +426,12 @@ async function runAnalysis(): Promise<void> {
 }
 
 function goBack(): void {
-  if (window.history.length > 1) {
+  const previous = router.options.history.state.back;
+  if (typeof previous === 'string' && ["scan","home","history"].includes(String(router.resolve(previous).name))) {
     router.back();
     return;
   }
-
-  void router.push({
-    name: 'scan'
-  });
+  void router.replace({ name: 'scan' });
 }
 
 async function ensureProductLoaded(): Promise<void> {

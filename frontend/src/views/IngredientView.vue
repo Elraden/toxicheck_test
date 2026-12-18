@@ -51,9 +51,13 @@ function toggleFavorite() {
   } catch { favoriteError.value = 'Не удалось сохранить избранное в браузере'; }
 }
 
-function goBack() {
-  if (typeof router.options.history.state.back === 'string') router.back();
-  else void router.replace({ name: 'knowledge' });
+function goBack(): void {
+  const previous = router.options.history.state.back;
+  if (typeof previous === 'string' && ["knowledge","scan-result","ingredient"].includes(String(router.resolve(previous).name))) {
+    router.back();
+    return;
+  }
+  void router.replace({ name: 'knowledge' });
 }
 
 async function load() {

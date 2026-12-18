@@ -534,14 +534,12 @@ function handleTorchToggle(): void {
 }
 
 function goBack(): void {
-  if (window.history.length > 1) {
+  const previous = router.options.history.state.back;
+  if (typeof previous === 'string' && ["home","history","knowledge","preferences","ingredient"].includes(String(router.resolve(previous).name))) {
     router.back();
     return;
   }
-
-  void router.push({
-    name: 'home'
-  });
+  void router.replace({ name: 'home' });
 }
 
 watch(
