@@ -6,15 +6,16 @@ type NavigationItemProps = {
   label: string;
   to: RouteLocationRaw;
   variant?: 'default' | 'accent';
+  sectionActive?: boolean;
 };
 
-const { label, to, variant = 'default' } = defineProps<NavigationItemProps>();
+const { label, to, variant = 'default', sectionActive = false } = defineProps<NavigationItemProps>();
 
 
 </script>
 
 <template>
-  <RouterLink :to="to" class="navigation-item" :class="`navigation-item--${variant}`"
+  <RouterLink :to="to" class="navigation-item" :class="[`navigation-item--${variant}`, { 'navigation-item--active': sectionActive }]" :aria-current="sectionActive ? 'location' : undefined"
     active-class="navigation-item--active">
 
     <span class="navigation-item__icon" aria-hidden="true">
@@ -35,7 +36,7 @@ const { label, to, variant = 'default' } = defineProps<NavigationItemProps>();
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-width: 0;
+  min-width: 48px;
   min-height: 56px;
   padding: 0;
   color: var(--tc-secondary, #52635b);

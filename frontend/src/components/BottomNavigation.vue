@@ -26,13 +26,13 @@ const route = useRoute();
       </template>
     </BottomNavigationItem>
 
-    <BottomNavigationItem label="Скан" :to="{ name: 'scan' }" variant="accent">
+    <BottomNavigationItem label="Скан" :to="{ name: 'scan' }" variant="accent" :section-active="route.name === 'scan-result'">
       <template #icon>
         <ScanLine />
       </template>
     </BottomNavigationItem>
 
-    <BottomNavigationItem label="База знаний" :to="{ name: 'knowledge' }" :class="{ 'knowledge-active': route.name === 'ingredient' }">
+    <BottomNavigationItem label="База знаний" :to="{ name: 'knowledge' }" :section-active="route.name === 'ingredient'">
       <template #icon>
         <BookOpen />
       </template>
@@ -47,7 +47,6 @@ const route = useRoute();
 </template>
 
 <style scoped>
-.knowledge-active { color: var(--tc-brand, #25a777); font-weight: 700; }
 .bottom-navigation {
   max-width: 480px;
   margin-inline: auto;
@@ -67,9 +66,9 @@ const route = useRoute();
   background-color: var(--tc-glass-solid, #ffffff);
   border: 1px solid var(--tc-subtle-border, #dfe6e3);
 }
-.tc-design .bottom-navigation { bottom: calc(8px + env(safe-area-inset-bottom)); width: calc(100% - 24px); min-height: 72px; padding: 8px; border-radius: var(--tc-radius-tab); background: var(--tc-glass); backdrop-filter: var(--tc-glass-filter); }
+.tc-design .bottom-navigation { bottom: calc(8px + env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); width: auto; min-height: 72px; padding: 8px; border-radius: var(--tc-radius-tab); background: var(--tc-glass); backdrop-filter: var(--tc-glass-filter); }
 @media (min-width: 1024px) {
-  .tc-design .bottom-navigation { position: sticky; top: 16px; bottom: auto; width: 220px; max-width: none; flex-direction: column; align-items: stretch; margin: 16px; align-self: start; }
+  .tc-design .bottom-navigation { position: sticky; top: 16px; bottom: auto; left: auto; right: auto; width: 220px; max-width: none; flex-direction: column; align-items: stretch; margin: 16px; align-self: start; max-height: calc(100dvh - 32px); overflow-y: auto; }
 }
 </style>
 

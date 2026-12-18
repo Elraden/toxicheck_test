@@ -84,7 +84,9 @@ import {
 .home {
   min-height: 100%;
   box-sizing: border-box;
-  padding: 24px;
+  padding: var(--tc-space-20);
+  max-width: 960px;
+  margin-inline: auto;
   background-color: var(--tc-canvas);
 }
 
@@ -104,7 +106,8 @@ import {
 .home__title {
   margin: 0;
   color: var(--tc-text);
-  font: var(--tc-font-title);
+  font: var(--tc-font-large-title);
+  overflow-wrap: anywhere;
 }
 
 
