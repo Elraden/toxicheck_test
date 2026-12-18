@@ -61,7 +61,7 @@ onBeforeUnmount(() => selectionController?.abort());
   <main class="preferences">
     <header class="preferences__header">
       <div><p class="preferences__eyebrow">Персональные исключения</p><h1>Предпочтения</h1></div>
-      <span class="preferences__counter" aria-label="Количество исключений"><ShieldAlert :size="18" aria-hidden="true" />{{ selectedIds.length }}</span>
+      <span class="preferences__counter" :aria-label="`Количество исключений: ${selectedIds.length}`"><ShieldAlert :size="18" aria-hidden="true" />{{ selectedIds.length }}</span>
     </header>
     <Card class="theme-panel"><label for="tc-theme">Тема оформления</label><select id="tc-theme" :value="preference" @change="setTheme(($event.target as HTMLSelectElement).value as ThemePreference)"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></Card>
     <section class="selected-panel">
@@ -82,10 +82,10 @@ onBeforeUnmount(() => selectionController?.abort());
         <button class="text-button" :disabled="preferencesSaving" @click="reloadPreferences">Загрузить сохранённые настройки</button>
       </div>
     </section>
-    <div class="profile-session">
+    <section class="profile-session" aria-label="Профиль">
       <span class="muted">Гостевой профиль</span>
       <RouterLink :to="{ name: 'admin' }">{{ browserSession?.admin ? 'Админ-режим' : 'Вход администратора' }}</RouterLink>
-    </div>
+    </section>
     <Input v-model="searchQuery" class="preferences-search" type="search" maxlength="200" label="Найти ингредиент или E-код" />
     <section class="ingredients-section" aria-labelledby="ingredients-title">
       <header class="ingredients-section__header"><h2 id="ingredients-title">Ингредиенты</h2><span v-if="total !== null" class="muted">{{ total }}</span></header>
@@ -129,4 +129,20 @@ button:focus-visible { outline: 2px solid var(--tc-focus); outline-offset: 3px; 
 .profile-session a { color: var(--tc-brand); font-size: 13px; }
 button:disabled { opacity: .5; cursor: default; }
 @media (max-width: 360px) { .preferences { padding: 20px 16px; } }
+
+.preferences { max-width: 1120px; margin-inline: auto; }
+h1 { font: var(--tc-font-large-title); margin: 0; }
+h2 { font: var(--tc-font-title2); }
+.preferences__eyebrow, .muted { font: var(--tc-font-footnote); }
+.selected-panel, .profile-session { background: var(--tc-card); border: 1px solid var(--tc-subtle-border); border-radius: var(--tc-radius-card); padding: var(--tc-space-16); }
+.profile-session { margin-block: var(--tc-space-16); align-items: center; }
+.profile-session a, .text-button { display: inline-flex; align-items: center; min-height: var(--tc-touch); font: var(--tc-font-callout); overflow-wrap: anywhere; }
+.selected-chip { min-height: var(--tc-touch); border-radius: var(--tc-radius-input); font: var(--tc-font-subhead); }
+.list-state, [role="alert"] { font: var(--tc-font-footnote); }
+@media (min-width: 600px) {
+  .ingredients-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+@media (max-width: 360px) {
+  .preferences__header, .selected-panel__header { flex-wrap: wrap; }
+}
 </style>
