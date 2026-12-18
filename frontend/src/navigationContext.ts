@@ -8,7 +8,7 @@ export function resetNavigation(): void {
   catalogDestination.value = { name: 'knowledge' };
   catalogOrigin = false;
 }
-watch(() => [browserSession.value?.user?.id, browserSession.value?.admin?.id, browserSession.value === null], resetNavigation, { flush: 'sync' });
+watch([() => browserSession.value?.user?.id, () => browserSession.value?.admin?.id, () => browserSession.value === null], resetNavigation, { flush: 'sync' });
 
 export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocationNormalized): void {
   if (!['home', 'history', 'preferences', 'knowledge', 'ingredient', 'scan', 'scan-result'].includes(String(to.name))) {
