@@ -355,13 +355,13 @@ const personalIds = computed(() => new Set(analysis.value?.verdict.reasons
   .filter(reason => reason.severity === 'personal').map(reason => reason.ingredient_id) ?? []));
 const ingredientGroups = computed(() => {
   const excluded = ingredientItems.value.filter(item => personalIds.value.has(item.id));
-  const regular = ingredientItems.value.filter(item => !personalIds.value.has(item.id));
+  const regular = ingredientItems.value;
   return [
-    { key: 'excluded', title: 'Из ваших исключений', items: excluded },
-    { key: 'regular', title: 'С оценкой', items: regular.filter(i => i.matchedBy && i.matchedBy !== 'similarity' && i.risk !== 'unknown') },
-    { key: 'unrated', title: 'Без оценки', items: regular.filter(i => i.matchedBy && i.matchedBy !== 'similarity' && i.risk === 'unknown') },
+    { key: 'excluded', title: 'Личные ограничения', items: excluded },
+    { key: 'regular', title: 'Регуляторная оценка', items: regular.filter(i => i.matchedBy && i.matchedBy !== 'similarity' && i.risk !== 'unknown') },
+    { key: 'unrated', title: 'Ингредиенты без оценки', items: regular.filter(i => i.matchedBy && i.matchedBy !== 'similarity' && i.risk === 'unknown') },
     { key: 'possible', title: 'Возможные совпадения', items: regular.filter(i => i.matchedBy === 'similarity') },
-    { key: 'unknown', title: 'Не удалось определить', items: regular.filter(i => !i.matchedBy) }
+    { key: 'unknown', title: 'Не сопоставлено со справочником', items: regular.filter(i => !i.matchedBy) }
   ].filter(group => group.items.length);
 });
 const possibleCount = computed(() => analysis.value?.matched.filter(i => i.matched_by === 'similarity').length ?? 0);
@@ -376,7 +376,9 @@ const mentions = computed(() => {
   return names;
 });
 const resultTitle = computed(() => analysis.value?.verdict.title || '');
-const resultDescription = computed(() => personalIds.value.size ? 'Найдены ингредиенты из ваших исключений' : analysis.value?.verdict.description || '');
+const resultDescription = computed(() => analysis.value?.verdict.description || '');
+const personalReasons = computed(() => analysis.value?.verdict.reasons.filter(reason => reason.severity === 'personal') ?? []);
+const regulatoryReasons = computed(() => analysis.value?.verdict.reasons.filter(reason => reason.severity !== 'personal') ?? []);
 
 function getRiskLabel(level: RiskLevel): string {
   return { unknown: 'Нет данных', neutral: 'Нет предупреждений', warning: 'Внимание', avoid: 'Ограничения' }[level];
@@ -461,7 +463,7 @@ async function ensureProductLoaded(): Promise<void> {
 }
 
 watch(() => route.params.barcode, () => { void ensureProductLoaded(); }, { immediate: true });
-watch([compositionText, isProductMissing, needsConfirmation], () => { void runAnalysis(); }, { immediate: true });
+watch([responseRoot, compositionText, isProductMissing, needsConfirmation], () => { void runAnalysis(); }, { immediate: true });
 onBeforeUnmount(() => {
   productRequestId++;
   analysisController?.abort();
@@ -545,6 +547,11 @@ onBeforeUnmount(() => {
 
         </details>
 
+        <details v-if="responseRoot?.source === 'manual_label'" class="ocr-evidence">
+          <summary>Введённый состав</summary>
+          <p class="ingredient-evidence">{{ compositionText }}</p>
+          <p>Проверяется введённый текст, а не фотография упаковки.</p>
+        </details>
         <details v-if="ocrDiagnostics" class="ocr-evidence">
           <summary>Распознанный текст этикетки</summary>
           <p class="ocr-evidence__note">Сверьте распознанный текст с упаковкой: OCR может ошибаться или пропускать фрагменты.</p>
@@ -607,7 +614,10 @@ onBeforeUnmount(() => {
         </section>
 
         <div v-if="showReasons && analysis" class="verdict-reasons">
-          <p v-for="(reason, index) in analysis.verdict.reasons" :key="index">
+          <h3 v-if="personalReasons.length">Личные ограничения</h3>
+          <p v-for="(reason, index) in personalReasons" :key="`personal-${index}`"><strong>{{ reason.title }}</strong><br>{{ reason.explanation }}</p>
+          <h3 v-if="regulatoryReasons.length">Основания регуляторной оценки</h3>
+          <p v-for="(reason, index) in regulatoryReasons" :key="`regulatory-${index}`">
             <strong>{{ reason.title }}</strong><br>{{ reason.explanation }}
           </p>
           <p v-if="!analysis.verdict.reasons.length">{{ analysis.verdict.description }}</p>
@@ -621,6 +631,11 @@ onBeforeUnmount(() => {
             Фрагментов для уточнения — {{ analysis.unmatched.length }}
           </a>
           <span>Сверьте состав с этикеткой. При распознавании часть текста могла быть пропущена.</span>
+        </section>
+        <section v-if="analysis && ocrRecord && analysis.unmatched.length" class="scan-coverage" aria-label="Несопоставленные фрагменты">
+          <h2>Нераспознанные или несопоставленные фрагменты</h2>
+          <p>Эти фрагменты получены из OCR, но не сопоставлены со справочником. Сверьте их с этикеткой.</p>
+          <ul><li v-for="(fragment, index) in analysis.unmatched" :key="index">{{ fragment }}</li></ul>
         </section>
         <details v-for="group in ingredientGroups" :key="group.key" open class="composition" :class="`composition--${group.key}`">
           <summary class="composition__title">{{ group.title }} ({{ group.items.length }})</summary>
@@ -641,8 +656,9 @@ onBeforeUnmount(() => {
                 </span>
               </div>
 
-              <span class="ingredient-card__badge" :class="`ingredient-card__badge--${item.risk}`">
-                {{ item.risk === 'unknown' && item.matchedBy ? 'Оценки нет' : getRiskLabel(item.risk) }}
+              <span v-if="group.key === 'excluded'" class="ingredient-card__badge ingredient-card__badge--avoid">Личное исключение</span>
+              <span v-if="item.matchedBy" class="ingredient-card__badge" :class="`ingredient-card__badge--${item.risk}`">
+                {{ item.matchedBy === 'similarity' ? 'Предварительно: ' : '' }}{{ item.risk === 'unknown' ? 'Оценки нет' : getRiskLabel(item.risk) }}
               </span>
 
 
@@ -1091,6 +1107,8 @@ onBeforeUnmount(() => {
 .risk-card__details { color: var(--tc-brand); }
 summary { min-height: 48px; padding-block: 12px; }
 .composition--excluded > summary { font-weight: 700; }
+.scan-coverage li, .ocr-evidence p { overflow-wrap: anywhere; }
+.verdict-reasons h3, .scan-coverage h2 { font: var(--tc-font-headline); }
 </style>
 
 <style scoped>
