@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { browserSession } from '@/services/userSession';
 import SystemState from '@/components/ui/SystemState.vue';
 import {
   computed,
@@ -50,6 +51,7 @@ const {
   mode,
   status,
   message,
+  errorKind,
 
   barcode,
   capturedImage,
@@ -133,7 +135,8 @@ function handleCameraError(error: unknown): void {
   ) {
     scannerStore.setStatus(
       'error',
-      'Доступ к камере запрещён'
+      'Доступ к камере запрещён',
+      'permission'
     );
 
     return;
@@ -643,7 +646,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="scanner__actions">
-    <SystemState v-if="status === 'error'" :kind="message === 'Доступ к камере запрещён' ? 'permission' : 'error'" :message="message" />
+    <SystemState v-if="status === 'error'" :kind="errorKind === 'permission' ? 'permission' : 'error'" :message="message" />
     <p v-else class="scanner__message" role="status">{{ message }}</p>
 
     <button v-if="
@@ -682,7 +685,7 @@ onBeforeUnmount(() => {
       @change="handleNativeCameraChange($event)"
     >
 
-    <section class="scanner-debug">
+    <section v-if="browserSession?.admin" class="scanner-debug">
       <h2 class="scanner-debug__title">
         Диагностика
       </h2>

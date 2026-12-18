@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { browserSession } from '@/services/userSession';
 import SystemState from '@/components/ui/SystemState.vue';
 import {
   computed,
@@ -511,7 +512,7 @@ onBeforeUnmount(() => {
           </p>
         </section>
 
-        <details v-if="ocrDiagnostics" class="ocr-debug">
+        <details v-if="browserSession?.admin && ocrDiagnostics" class="ocr-debug">
           <summary>Диагностика OCR</summary>
           <div class="ocr-debug__header">
             <h2 class="ocr-debug__title">

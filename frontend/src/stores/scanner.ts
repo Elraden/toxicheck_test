@@ -13,6 +13,7 @@ export const useScannerStore = defineStore(
     const mode = ref<ScanMode>('barcode');
     const status = ref<ScannerStatus>('idle');
     const message = ref('');
+    const errorKind = ref<'permission' | null>(null);
 
     const barcode = ref('');
     const productJson = shallowRef<unknown | null>(null);
@@ -48,8 +49,10 @@ export const useScannerStore = defineStore(
 
     function setStatus(
       value: ScannerStatus,
-      text: string
+      text: string,
+      kind: 'permission' | null = null
     ): void {
+      errorKind.value = value === 'error' ? kind : null;
       status.value = value;
       message.value = text;
     }
@@ -101,6 +104,7 @@ export const useScannerStore = defineStore(
     function resetForNewScan(): void {
       status.value = 'idle';
       message.value = '';
+      errorKind.value = null;
 
       barcode.value = '';
       productJson.value = null;
@@ -120,6 +124,7 @@ export const useScannerStore = defineStore(
       mode,
       status,
       message,
+      errorKind,
 
       barcode,
       productJson,
