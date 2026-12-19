@@ -10,7 +10,7 @@ import ExclusionIngredientCard from '@/components/ExclusionIngredientCard.vue';
 import { useLazyIngredients } from '@/composables/useLazyIngredients';
 import { getSelectedPreferenceIngredients, type IngredientSummary } from '@/services/backendApi';
 import { loadPersonalPreferences, personalExclusions, preferencesLoaded, preferencesError, preferencesNotice,
-  preferencesSaving, savePersonalPreferences, setPersonalExclusions } from '@/services/personalExclusions';
+  preferencesSaving, preferencesRetryable, savePersonalPreferences, setPersonalExclusions } from '@/services/personalExclusions';
 import { browserSession } from '@/services/userSession';
 
 const selectedIds = personalExclusions;
@@ -94,7 +94,7 @@ onBeforeUnmount(() => selectionController?.abort());
       <p v-if="preferencesNotice" class="muted">{{ preferencesNotice }}</p>
       <div v-if="preferencesError" role="alert">
         <p>{{ preferencesError }}. Изменения не подтверждены сервером.</p>
-        <button v-if="preferencesLoaded" class="text-button" @click="savePersonalPreferences">Повторить сохранение</button>
+        <button v-if="preferencesRetryable" class="text-button" :disabled="preferencesSaving" @click="savePersonalPreferences">Повторить сохранение</button>
         <button class="text-button" :disabled="preferencesSaving" @click="reloadPreferences">Загрузить сохранённые настройки (отменить несохранённые изменения)</button>
       </div>
     </section>
