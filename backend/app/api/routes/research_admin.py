@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.identity_dependencies import require_admin, admin_write
 from app.db.session import get_annotation_session
-from app.schemas.research import StudyInput, StudyState, ValidationInput, LinkCaseInput
+from app.schemas.research import StudyInput, StudyState, ValidationInput, LinkCaseInput, ExportExclusionInput
 from app.services.identity import Principal
 from app.services.research_service import ResearchService
 from app.services.research_storage import photo_path
@@ -84,8 +84,8 @@ async def runs(query=Depends(query_filters), offset: int = Query(0, ge=0), limit
                db: AsyncSession = Depends(get_annotation_session)):
     where, params = query
     async with db.begin():
-        total = await db.scalar(text('SELECT count(*) FROM research.runs r JOIN research.validations v ON v.run_id=r.id WHERE ' + where), params)
-        rows = (await db.execute(text('''SELECT r.id,r.study_id,r.participant_id,r.case_id,r.scenario,r.stage,r.created_at,
+        counts = (await db.execute(text('SELECT count(*) AS total, count(*) FILTER (WHERE r.export_excluded) AS excluded FROM research.runs r JOIN research.validations v ON v.run_id=r.id WHERE ' + where), params)).mappings().one()
+        rows = (await db.execute(text('''SELECT r.id,r.study_id,r.participant_id,r.case_id,r.scenario,r.stage,r.created_at,r.export_excluded,r.export_exclusion_reason,
             r.manual_duration_ms,r.app_duration_ms,r.labeling_status,c.title AS case_title,s.title AS study_title,v.status AS validation_status,
             (r.scenario='comparison' AND v.personal_e_answers IS NULL AND
                 (v.revision>0 OR v.status<>'unreviewed' OR v.ground_truth_e_codes<>'[]'::jsonb)) AS legacy_validation,
@@ -95,7 +95,7 @@ async def runs(query=Depends(query_filters), offset: int = Query(0, ge=0), limit
             JOIN research.cases c ON c.id=r.case_id JOIN research.studies s ON s.id=r.study_id
             WHERE ''' + where + ' ORDER BY r.created_at DESC,r.id LIMIT :limit OFFSET :offset'),
             {**params, 'limit': limit, 'offset': offset})).mappings()
-        return {'items': [dict(row) for row in rows], 'total': total, 'offset': offset, 'limit': limit}
+        return {'items': [dict(row) for row in rows], 'total': counts['total'], 'excluded': counts['excluded'], 'offset': offset, 'limit': limit}
 
 
 @router.get('/runs/{run_id}')
@@ -113,6 +113,19 @@ async def detail(run_id: UUID, reveal: bool = False, admin: Principal = Depends(
 async def validate(run_id: UUID, payload: ValidationInput, admin: Principal = Depends(admin_write), db: AsyncSession = Depends(get_annotation_session)):
     async with db.begin():
         return await ResearchService(db).validate(admin.user.id, run_id, payload)
+
+
+@router.put('/runs/{run_id}/export-exclusion')
+async def export_exclusion(run_id: UUID, payload: ExportExclusionInput, admin: Principal = Depends(admin_write), db: AsyncSession = Depends(get_annotation_session)):
+    async with db.begin():
+        old = (await db.execute(text('SELECT export_excluded,export_exclusion_reason FROM research.runs r WHERE id=:id AND NOT EXISTS (SELECT 1 FROM research.superseded_runs x WHERE x.run_id=r.id) FOR UPDATE'), dict(id=run_id))).mappings().first()
+        if old is None:
+            raise HTTPException(404, 'Проверка не найдена.')
+        state = {'export_excluded': payload.excluded, 'export_exclusion_reason': payload.reason.strip() if payload.excluded else ''}
+        if dict(old) != state:
+            await db.execute(text('UPDATE research.runs SET export_excluded=:export_excluded,export_exclusion_reason=:export_exclusion_reason WHERE id=:id'), {'id': run_id, **state})
+            await ResearchService(db).audit(admin.user.id, 'export_exclusion_changed', run_id, {'before': dict(old), 'after': state})
+        return state
 
 
 @router.put('/runs/{run_id}/case')
@@ -143,7 +156,8 @@ async def export(query=Depends(query_filters), include_photos: bool = False, exc
     where, params = query
     async with db.begin():
         await db.execute(text('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ'))
-        ids = list((await db.scalars(text('SELECT r.id FROM research.runs r JOIN research.validations v ON v.run_id=r.id WHERE ' + where + ' ORDER BY r.created_at,r.id LIMIT 2001'), params)).all())
+        excluded = await db.scalar(text('SELECT count(*) FROM research.runs r JOIN research.validations v ON v.run_id=r.id WHERE ' + where + ' AND r.export_excluded'), params)
+        ids = list((await db.scalars(text('SELECT r.id FROM research.runs r JOIN research.validations v ON v.run_id=r.id WHERE ' + where + ' AND NOT r.export_excluded ORDER BY r.created_at,r.id LIMIT 2001'), params)).all())
         if len(ids) > 2000:
             raise HTTPException(422, 'Выгрузка ограничена 2000 проверок. Уточните фильтры; данные не обрезаются автоматически.')
         service = ResearchService(db)
@@ -152,7 +166,7 @@ async def export(query=Depends(query_filters), include_photos: bool = False, exc
         photos = [dict(row) for row in (await db.execute(text('SELECT * FROM research.photos WHERE id=ANY(CAST(:ids AS uuid[]))'), dict(ids=photo_ids))).mappings()]
         if include_photos and sum(p['size_bytes'] for p in photos) > 512 * 1024 * 1024:
             raise HTTPException(422, 'Фото занимают более 512 МБ. Уточните фильтры или выгрузите без фотографий.')
-        await service.audit(admin.user.id, 'research_export', details={'count': len(ids), 'include_photos': include_photos, 'filters': params})
+        await service.audit(admin.user.id, 'research_export', details={'count': len(ids), 'excluded_count': excluded, 'include_photos': include_photos, 'filters': params})
     with NamedTemporaryFile(suffix='.zip', delete=False) as file:
         target = Path(file.name)
     try:

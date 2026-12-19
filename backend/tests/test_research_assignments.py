@@ -212,6 +212,58 @@ class AssignmentDatabaseTests(unittest.IsolatedAsyncioTestCase):
         with zipfile.ZipFile(io.BytesIO(export.content)) as z:
             self.assertNotIn(old["id"],z.read("experiment.json").decode())
 
+    async def test_export_exclusion_is_reversible_and_preserves_run_and_photos(self):
+        import io, json, zipfile
+        from openpyxl import load_workbook
+        ids=[]
+        for index in (0,1):
+            response=await self.start(index)
+            self.assertEqual(response.status_code,200,response.text)
+            rid=UUID(response.json()["id"])
+            ids.append(rid)
+            await self.conn.execute("UPDATE research.runs SET stage='completed' WHERE id=$1",rid)
+            photo=uuid4()
+            await self.conn.execute("""INSERT INTO research.photos(id,run_id,storage_key,mime_type,sha256,size_bytes)
+                VALUES($1,$2,$3,'image/png','test',1)""",photo,rid,str(photo))
+        rid,other=ids
+        url="/api/admin/research/runs/"+str(rid)
+        listing=(await self.client.get("/api/admin/research/runs")).json()
+        self.assertEqual(listing["excluded"],0)
+        revision=await self.conn.fetchval("SELECT revision FROM research.runs WHERE id=$1",rid)
+        before=(await self.client.get(url)).json()["validation"]
+        response=await self.client.put(url+"/export-exclusion",json={"excluded":True,"reason":"Тестовый прогон"})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertTrue(response.json()["export_excluded"])
+        listing=(await self.client.get("/api/admin/research/runs")).json()
+        self.assertEqual((listing["total"],listing["excluded"]),(2,1))
+        self.assertEqual((await self.client.get(url)).json()["validation"],before)
+        self.assertEqual(await self.conn.fetchval("SELECT revision FROM research.runs WHERE id=$1",rid),revision)
+        self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.photos WHERE run_id=$1",rid),1)
+        self.assertEqual(await self.conn.fetchval("SELECT count(*) FROM research.audit_events WHERE run_id=$1 AND event='export_exclusion_changed'",rid),1)
+        self.assertNotIn("export_exclusion_reason",(await self.client.get("/api/research/runs/"+str(rid))).json())
+        export=await self.client.get("/api/admin/research/export?include_photos=true")
+        self.assertEqual(export.status_code,200)
+        with zipfile.ZipFile(io.BytesIO(export.content)) as archive:
+            for name in ("data.json","experiment.json","photos_manifest.json","runs.csv","checks.csv","validations.csv","photos.csv"):
+                data=archive.read(name).decode("utf-8-sig")
+                self.assertNotIn(str(rid),data,name)
+            self.assertEqual([x["id"] for x in json.loads(archive.read("data.json"))],[str(other)])
+            self.assertEqual([x["run_id"] for x in json.loads(archive.read("photos_manifest.json"))],[str(other)])
+            workbook=load_workbook(io.BytesIO(archive.read("research.xlsx")),read_only=True)
+            self.assertFalse(any(str(rid) in str(cell) for sheet in workbook for row in sheet.values for cell in row))
+            workbook.close()
+        migration=DB_DIR/'migrations/20261219_research_export_exclusion.sql'
+        await self.conn.execute(migration.read_text(encoding="utf-8"))
+        self.assertTrue(await self.conn.fetchval("SELECT export_excluded FROM research.runs WHERE id=$1",rid))
+        response=await self.client.put(url+"/export-exclusion",json={"excluded":False})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertFalse(response.json()["export_excluded"])
+        self.assertEqual(response.json()["export_exclusion_reason"],"")
+        export=await self.client.get("/api/admin/research/export?excel=false")
+        self.assertEqual(export.status_code,200)
+        with zipfile.ZipFile(io.BytesIO(export.content)) as archive:
+            self.assertEqual({x["id"] for x in json.loads(archive.read("data.json"))},{str(rid),str(other)})
+
     async def test_optional_rating_comment_saved_once(self):
         for index in (0,1):
             r=await self.start(index)

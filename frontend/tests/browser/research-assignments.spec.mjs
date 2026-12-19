@@ -492,3 +492,32 @@ test('review arrows preserve filtered order across pages and protect unsaved cha
  await expect(page.locator('label').filter({hasText:'Проверка эталона'}).locator('select')).toHaveValue('unreviewed');
  await expect(page.getByText('Найдено проверок: 30')).toBeVisible();
 });
+
+test('export exclusion is reversible from the review list',async({page})=>{
+ const row={id:'run-1',scenario:'comparison',stage:'completed',case_id:'case',case_title:'Тестовая этикетка',
+  study_title:'Проверка рабочей гипотезы',participant_id:participant,participant_number:127,
+  validation_status:'confirmed',photo_count:1,created_at:'2026-12-01T10:00:00Z',export_excluded:false,export_exclusion_reason:''};
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/api/auth/session')return route.fulfill({json:{...session,admin:{id:'admin',role:'admin',account_kind:'account',display_name:null},admin_csrf:'admin-test'}});
+  if(path==='/api/admin/research/runs')return route.fulfill({json:{items:[row],total:1,excluded:row.export_excluded?1:0}});
+  if(path==='/api/admin/research/runs/run-1/export-exclusion'){
+   const body=route.request().postDataJSON();
+   Object.assign(row,{export_excluded:body.excluded,export_exclusion_reason:body.reason});
+   return route.fulfill({json:{export_excluded:row.export_excluded,export_exclusion_reason:row.export_exclusion_reason}});
+  }
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/app/admin/research');
+ const exclude=page.getByRole('button',{name:'Исключить из выгрузки',exact:true});
+ page.once('dialog',dialog=>dialog.dismiss());
+ await exclude.click();
+ await expect(exclude).toBeVisible();
+ page.once('dialog',dialog=>dialog.accept('Тестовый прогон'));
+ await exclude.click();
+ await expect(page.getByText('Исключено из выгрузки: Тестовый прогон',{exact:true})).toBeVisible();
+ await page.reload();
+ await page.getByRole('button',{name:'Вернуть в выгрузку',exact:true}).click();
+ await expect(exclude).toBeVisible();
+ await expect(page.getByText('Исключено из выгрузки: Тестовый прогон',{exact:true})).toHaveCount(0);
+});
