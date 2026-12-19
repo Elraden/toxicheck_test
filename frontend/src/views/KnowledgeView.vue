@@ -117,7 +117,7 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
         <SystemState v-if="!loading && !error && total === 0" kind="empty" message="Ингредиенты не найдены" />
         <ul class="catalog-list">
           <li v-for="item in items" :key="item.id">
-            <RouterLink :to="{ name: 'ingredient', params: { id: item.id } }" class="catalog-item">
+            <RouterLink :to="{ name: 'ingredient', params: { id: item.id }, query: { section: 'catalog' } }" class="catalog-item">
               <div class="catalog-item__body">
                 <span v-if="item.code" class="catalog-code">{{ item.code }}</span>
                 <h2>{{ item.name }}</h2>

@@ -12,13 +12,13 @@ const scanIngredientStack: string[] = [];
 export function scanBackDestination(): RouteLocationRaw | undefined {
   if (!scanIngredientActive.value) return undefined;
   const id = scanIngredientStack[scanIngredientStack.length - 2];
-  return id ? { name: 'ingredient', params: { id } } : scanResultRoot;
+  return id ? { name: 'ingredient', params: { id }, query: { section: 'scan' } } : scanResultRoot;
 }
 const catalogStack: string[] = [];
 export function catalogBackDestination(): RouteLocationRaw | undefined {
   if (!catalogOrigin) return undefined;
   const id = catalogStack[catalogStack.length - 2];
-  return id ? { name: 'ingredient', params: { id } } : catalogRoot.value;
+  return id ? { name: 'ingredient', params: { id }, query: { section: 'catalog' } } : catalogRoot.value;
 }
 let catalogScroll = 0;
 let scrollKey = '';
@@ -70,13 +70,14 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
     return;
   }
   if (to.name === 'ingredient' && typeof to.params.id === 'string') {
-    if (from.name === 'scan-result' || (from.name === 'ingredient' && scanIngredientActive.value)) {
+    if (to.query.section === 'scan' || (to.query.section !== 'catalog' && (from.name === 'scan-result' || (from.name === 'ingredient' && scanIngredientActive.value)))) {
       scanIngredientActive.value = true;
       catalogOrigin = false;
       const id = to.params.id;
       const existing = scanIngredientStack.lastIndexOf(id);
       if (existing >= 0) scanIngredientStack.splice(existing + 1);
       else { scanIngredientStack.push(id); if (scanIngredientStack.length > 32) scanIngredientStack.shift(); }
+      scanDestination.value = { name: 'ingredient', params: { id }, query: { section: 'scan' } };
       return;
     }
     scanIngredientActive.value = false;
@@ -84,7 +85,7 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
     const restored = ['home', 'history', 'preferences', 'scan', 'scan-result'].includes(String(from.name)) &&
       typeof saved === 'object' && 'name' in saved && saved.name === 'ingredient' &&
       'params' in saved && saved.params?.id === to.params.id;
-    catalogOrigin = from.name === 'knowledge' || (from.name === 'ingredient' && catalogOrigin) || restored;
+    catalogOrigin = to.query.section === 'catalog' || from.name === 'knowledge' || (from.name === 'ingredient' && catalogOrigin) || restored;
     if (catalogOrigin) {
       const id = to.params.id;
       const existing = catalogStack.lastIndexOf(id);
@@ -93,7 +94,7 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
         catalogStack.push(id);
         if (catalogStack.length > 32) catalogStack.shift();
       }
-      catalogDestination.value = { name: 'ingredient', params: { id } };
+      catalogDestination.value = { name: 'ingredient', params: { id }, query: { section: 'catalog' } };
     }
     return;
   }
