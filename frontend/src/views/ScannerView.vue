@@ -70,6 +70,7 @@ const {
 
   canZoom,
   canUseTorch,
+  canUseExposure, exposureMin, exposureMax, exposureStep,
 
   zoomMin,
   zoomMax,
@@ -80,6 +81,7 @@ const {
   stopCamera,
 
   setZoom,
+  setExposure,
   toggleTorch,
 
   captureCurrentFrame
@@ -94,6 +96,48 @@ const modeSwitchDisabled = computed(() => {
 
 let componentMounted = false;
 let scanSession = 0;
+let resumeCameraOnReturn = false;
+const activePointers = new Map<number, { x: number; y: number }>();
+let pinchStartDistance = 0;
+let pinchStartZoom = 1;
+function pointerDown(event: PointerEvent): void {
+  if (!canZoom.value || status.value !== 'scanning') return;
+  activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (activePointers.size === 2) {
+    const points = [...activePointers.values()];
+    pinchStartDistance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+    pinchStartZoom = zoom.value;
+  }
+}
+function pointerMove(event: PointerEvent): void {
+  if (!activePointers.has(event.pointerId) || activePointers.size !== 2 || !pinchStartDistance) return;
+  activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  const points = [...activePointers.values()];
+  const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+  void setZoom(pinchStartZoom * distance / pinchStartDistance);
+}
+function pointerUp(event: PointerEvent): void {
+  activePointers.delete(event.pointerId);
+  if (activePointers.size < 2) pinchStartDistance = 0;
+}
+function stopForPageLifecycle(): void {
+  if (!componentMounted) return;
+  resumeCameraOnReturn = !manualEntry.value && !galleryEntry.value && !galleryOnly.value &&
+    (status.value === 'scanning' || status.value === 'starting');
+  if (!resumeCameraOnReturn) return;
+  scanSession++;
+  stopCamera();
+  scannerStore.setStatus('idle', 'Камера остановлена в фоновом режиме');
+}
+function resumeAfterPageLifecycle(): void {
+  if (!componentMounted || !resumeCameraOnReturn || document.visibilityState === 'hidden') return;
+  resumeCameraOnReturn = false;
+  void startSelectedMode();
+}
+function handleVisibilityChange(): void {
+  if (document.visibilityState === 'hidden') stopForPageLifecycle();
+  else resumeAfterPageLifecycle();
+}
 const galleryEntry = computed(() => route.query.mode === 'text' && route.query.source === 'gallery');
 const galleryOnly = ref(false);
 const manualEntry = computed(() => route.query.source === 'manual');
@@ -635,12 +679,20 @@ watch(
 
 onMounted(() => {
   componentMounted = true;
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  window.addEventListener('pagehide', stopForPageLifecycle);
+  window.addEventListener('pageshow', resumeAfterPageLifecycle);
 
   enterSelectedSource();
 });
 
 onBeforeUnmount(() => {
   componentMounted = false;
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
+  window.removeEventListener('pagehide', stopForPageLifecycle);
+  window.removeEventListener('pageshow', resumeAfterPageLifecycle);
+  activePointers.clear();
+  resumeCameraOnReturn = false;
 
   // Делает незавершённые запросы неактуальными.
   scanSession += 1;
@@ -696,7 +748,7 @@ onBeforeUnmount(() => {
       <button class="scanner__action" type="submit" :disabled="modeSwitchDisabled">Проверить</button>
     </form>
     <div v-show="!manualEntry" class="scanner__camera" :class="{ 'scanner__camera--wide': mode === 'text' && orientation === 'landscape' }">
-      <video ref="videoElement" class="scanner__video" autoplay muted playsinline @loadedmetadata="handleVideoReady" @resize="handleVideoReady" />
+      <video ref="videoElement" class="scanner__video" autoplay muted playsinline @loadedmetadata="handleVideoReady" @resize="handleVideoReady" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" />
 
       <img v-if="capturedImage" class="scanner__preview" :src="capturedImage" alt="Снимок состава продукта">
 
@@ -709,7 +761,7 @@ onBeforeUnmount(() => {
       }" />
 
       <CameraControls v-if="status === 'scanning'" :can-zoom="canZoom" :zoom="zoom" :zoom-min="zoomMin"
-        :zoom-max="zoomMax" :zoom-step="zoomStep" :can-use-torch="canUseTorch" :torch-enabled="torchEnabled"
+        :zoom-max="zoomMax" :zoom-step="zoomStep"  :can-use-torch="canUseTorch" :torch-enabled="torchEnabled" :can-use-exposure="canUseExposure" :exposure-min="exposureMin" :exposure-max="exposureMax" :exposure-step="exposureStep" @exposure-change="setExposure"
         @zoom-change="handleZoomChange" @torch-toggle="handleTorchToggle" />
 
       <div v-if="
@@ -908,6 +960,7 @@ onBeforeUnmount(() => {
   background-color: #17201d;
 }
 
+.scanner__video { touch-action: none; }
 .scanner__video,
 .scanner__preview {
   width: 100%;

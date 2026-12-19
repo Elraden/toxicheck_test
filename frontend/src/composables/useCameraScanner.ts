@@ -106,6 +106,14 @@ export function useCameraScanner() {
     );
   });
 
+  const canUseExposure = computed(() => {
+    const capability = cameraCapabilities.value?.exposureCompensation;
+    return Boolean(capability && capability.max > capability.min);
+  });
+  const exposureMin = computed(() => cameraCapabilities.value?.exposureCompensation?.min ?? 0);
+  const exposureMax = computed(() => cameraCapabilities.value?.exposureCompensation?.max ?? 0);
+  const exposureStep = computed(() => cameraCapabilities.value?.exposureCompensation?.step ?? 0.1);
+
   const canUseTorch = computed(() => {
     return (
       cameraCapabilities.value?.torch === true
@@ -211,6 +219,21 @@ export function useCameraScanner() {
         'Ошибка изменения zoom:',
         error
       );
+    }
+  }
+
+  async function setExposure(value: number): Promise<void> {
+    const capability = cameraCapabilities.value?.exposureCompensation;
+    const track = cameraTrack;
+    if (!track || !capability) return;
+    const epoch = generation;
+    const normalized = Math.min(capability.max, Math.max(capability.min, value));
+    try {
+      await track.applyConstraints({ advanced: [{ exposureCompensation: normalized } as MediaTrackConstraintSet] });
+    } catch (error) {
+      if (epoch !== generation) return;
+      scannerStore.setScannerMessage('Управление экспозицией недоступно на этой камере');
+      console.warn('Не удалось изменить экспозицию:', error);
     }
   }
 
@@ -406,6 +429,7 @@ export function useCameraScanner() {
     cameraCapabilities.value = null;
 
     scannerStore.setTorchEnabled(false);
+    scannerStore.setCameraResolution('Не определено');
 
     if (videoElement.value) {
       videoElement.value.pause();
@@ -627,6 +651,7 @@ export function useCameraScanner() {
     setZoom,
     toggleTorch,
 
-    captureCurrentFrame
+    captureCurrentFrame,
+    canUseExposure, exposureMin, exposureMax, exposureStep, setExposure
   };
 }
