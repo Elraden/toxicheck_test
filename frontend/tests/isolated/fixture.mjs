@@ -1,6 +1,6 @@
 import { test as base, expect } from '@playwright/test';
 const origin = 'http://127.0.0.1:5181';
-const items = ['a','b'].map(id => ({id, name: 'Synthetic '+id, code: null, category: null, severity: 'unknown'}));
+const items = ['a','b','milk'].map(id => ({id, name: 'Synthetic '+id, code: null, category: null, severity: 'unknown'}));
 const sessionFor = (id, admin = false) => ({user: id ? {id, role:'user', account_kind:'guest', display_name:null} : null, csrf:id ? 'synthetic-'+id : null, admin:admin ? {id:'synthetic-admin',role:'admin',account_kind:'admin',display_name:null} : null, admin_csrf:admin ? 'synthetic-admin-token' : null});
 const allowed = p => ['/','/favicon.ico','/@vite/client','/@vite/env','/app/home','/app/history','/app/knowledge','/app/preferences','/app/scan','/app/admin'].includes(p) || /^\/app\/knowledge\/[ab]$/.test(p) || /^\/(src|node_modules\/\.vite\/deps)\/[\w./@-]+$/.test(p);
 export const test = base.extend({
@@ -14,7 +14,7 @@ export const test = base.extend({
       const json = (body, status=200) => route.fulfill({status,json:body});
       if (url.origin !== origin) { unexpected.push('external request'); return route.abort(); }
       const handler = mock.handlers.get(method+' '+p);
-      if (handler && p.startsWith('/api/')) return handler(req,json);
+      if (handler && ['POST /api/scan/composition','POST /api/analysis','POST /api/scan/corrections'].includes(method+' '+p)) return handler(req,json);
       if (p === '/api/auth/session' && method === 'GET') return json(sessionFor(mock.owner, mock.admin));
       if (p === '/api/auth/guest' && method === 'POST' && req.headers()['x-toxicheck-request'] === '1') {
         mock.owner ??= 'a'; return json(sessionFor(mock.owner, mock.admin));
