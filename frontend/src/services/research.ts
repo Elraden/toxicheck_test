@@ -28,7 +28,7 @@ export type ResearchRun = {
   case_title?: string; study_title?: string;
 };
 export type RunSummary = Pick<ResearchRun, 'id' | 'stage' | 'scenario' | 'created_at'> & {
-  title?: string; case_title?: string; study_title: string; participant_number?:number; participant_id?: string; case_id?: string; validation_status?: string; legacy_validation?: boolean; photo_count?: number;
+  title?: string; case_title?: string; study_title: string; participant_number?:number; participant_id?: string; case_id?: string; validation_status?: string; legacy_validation?: boolean; photo_count?: number; export_excluded?: boolean; export_exclusion_reason?: string;
 };
 
 export async function researchWrite<T>(path: string, body: unknown = {}, admin = false, method = 'POST'): Promise<T> {
