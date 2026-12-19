@@ -717,7 +717,7 @@ onBeforeUnmount(() => {
       <p v-if="quickIngredient.matchedBy === 'similarity'">Возможное совпадение. Сверьте с этикеткой.</p>
       <IngredientRules v-if="quickIngredient.rules.length" :rules="quickIngredient.rules" />
       <p v-else>В результате нет сведений об условиях применения.</p>
-      <RouterLink :to="{ name: 'ingredient', params: { id: quickIngredient.id } }">Полная карточка ингредиента</RouterLink>
+      <RouterLink :to="{ name: 'ingredient', params: { id: quickIngredient.id }, query: { section: 'scan' } }">Полная карточка ингредиента</RouterLink>
     </BottomSheet>
   </section>
 </template>
