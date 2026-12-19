@@ -28,6 +28,7 @@ export type ExtendedCameraSettings =
     zoom?: number;
     torch?: boolean;
     focusMode?: string;
+    exposureCompensation?: number;
   };
 
 export type ExtendedCameraConstraints =
@@ -35,4 +36,5 @@ export type ExtendedCameraConstraints =
     zoom?: number;
     torch?: boolean;
     focusMode?: string;
+    exposureCompensation?: number;
   };

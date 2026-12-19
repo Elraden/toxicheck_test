@@ -125,7 +125,10 @@ function pointerUp(event: PointerEvent): void {
   if (wasPinching) void setZoom(pinchRequestedZoom);
   if (activePointers.size < 2) pinchStartDistance = 0;
 }
+function cancelPointer(event: PointerEvent): void { activePointers.delete(event.pointerId); pinchStartDistance = 0; }
 function stopForPageLifecycle(): void {
+  activePointers.clear();
+  pinchStartDistance = 0;
   if (!componentMounted || resumeCameraOnReturn) return;
   resumeCameraOnReturn = !manualEntry.value && !galleryEntry.value && !galleryOnly.value &&
     (status.value === 'scanning' || status.value === 'starting');
@@ -166,6 +169,9 @@ function submitManual(): void {
 }
 
 function enterSelectedSource(): void {
+  resumeCameraOnReturn = false;
+  activePointers.clear();
+  pinchStartDistance = 0;
   if (manualEntry.value) {
     scanSession++;
     imageVersion++;
@@ -452,6 +458,14 @@ async function submitCompositionImage(
 async function startSelectedMode():
   Promise<void> {
   galleryOnly.value = false;
+  activePointers.clear();
+  pinchStartDistance = 0;
+  if (document.visibilityState === 'hidden') {
+    resumeCameraOnReturn = true;
+    stopCamera();
+    return;
+  }
+  resumeCameraOnReturn = false;
   const currentSession = ++scanSession;
 
   imageVersion++;
@@ -753,7 +767,7 @@ onBeforeUnmount(() => {
       <button class="scanner__action" type="submit" :disabled="modeSwitchDisabled">Проверить</button>
     </form>
     <div v-show="!manualEntry" class="scanner__camera" :class="{ 'scanner__camera--wide': mode === 'text' && orientation === 'landscape' }">
-      <video ref="videoElement" class="scanner__video" autoplay muted playsinline @loadedmetadata="handleVideoReady" @resize="handleVideoReady" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" />
+      <video ref="videoElement" class="scanner__video" autoplay muted playsinline @loadedmetadata="handleVideoReady" @resize="handleVideoReady" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="cancelPointer" @lostpointercapture="cancelPointer" />
 
       <img v-if="capturedImage" class="scanner__preview" :src="capturedImage" alt="Снимок состава продукта">
 

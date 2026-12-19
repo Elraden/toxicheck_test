@@ -92,6 +92,7 @@ export function useCameraScanner() {
     ref<ExtendedCameraCapabilities | null>(null);
 
   let generation = 0;
+  let constraintTail: Promise<void> = Promise.resolve();
   let barcodeTail: Promise<void> = Promise.resolve();
 
   let mediaStream: MediaStream | null = null;
@@ -144,15 +145,30 @@ export function useCameraScanner() {
   async function applyCameraConstraint(
     constraint: ExtendedCameraConstraints
   ): Promise<void> {
-    if (!cameraTrack) {
-      return;
-    }
-
-    await cameraTrack.applyConstraints({
-      advanced: [
-        constraint as MediaTrackConstraintSet
-      ]
+    const track = cameraTrack;
+    const epoch = generation;
+    if (!track) return;
+    const task = constraintTail.then(async () => {
+      if (epoch !== generation || track !== cameraTrack) return;
+      await track.applyConstraints({ advanced: [constraint as MediaTrackConstraintSet] });
+      if (epoch !== generation || track !== cameraTrack) return;
+      const settings = track.getSettings() as ExtendedCameraSettings;
+      const caps = cameraCapabilities.value;
+      if (constraint.zoom !== undefined) {
+        if (typeof settings.zoom === 'number') scannerStore.setZoom(settings.zoom);
+        if (caps && (settings.zoom === undefined || Math.abs(settings.zoom - constraint.zoom) > (caps.zoom?.step ?? 0.1))) cameraCapabilities.value = { ...caps, zoom: undefined };
+      }
+      if (constraint.torch !== undefined) {
+        scannerStore.setTorchEnabled(settings.torch === true);
+        if (caps && settings.torch !== constraint.torch) cameraCapabilities.value = { ...caps, torch: false };
+      }
+      if (constraint.exposureCompensation !== undefined) {
+        if (typeof settings.exposureCompensation === 'number') exposure.value = settings.exposureCompensation;
+        if (caps && (settings.exposureCompensation === undefined || Math.abs(settings.exposureCompensation - constraint.exposureCompensation) > (caps.exposureCompensation?.step ?? 0.1))) cameraCapabilities.value = { ...caps, exposureCompensation: undefined };
+      }
     });
+    constraintTail = task.catch(() => undefined);
+    await task;
   }
 
   async function enableContinuousFocus():
@@ -192,7 +208,7 @@ export function useCameraScanner() {
     }
 
     const epoch = generation;
-    const previousZoom = scannerStore.zoom;
+    if (!Number.isFinite(requestedZoom)) return;
 
     const normalizedZoom = Math.min(
       capability.max,
@@ -203,15 +219,13 @@ export function useCameraScanner() {
       )
     );
 
-    scannerStore.setZoom(normalizedZoom);
-
     try {
       await applyCameraConstraint({
         zoom: normalizedZoom
       });
     } catch (error) {
       if (epoch !== generation) return;
-      scannerStore.setZoom(previousZoom);
+      if (cameraCapabilities.value) cameraCapabilities.value = { ...cameraCapabilities.value, zoom: undefined };
 
       scannerStore.setScannerMessage(
         'Камера не разрешила изменить увеличение'
@@ -227,14 +241,15 @@ export function useCameraScanner() {
   async function setExposure(value: number): Promise<void> {
     const capability = cameraCapabilities.value?.exposureCompensation;
     const track = cameraTrack;
-    if (!track || !capability) return;
+    if (!track || !capability || !Number.isFinite(value)) return;
     const epoch = generation;
     const normalized = Math.min(capability.max, Math.max(capability.min, value));
     try {
       await applyCameraConstraint({ exposureCompensation: normalized });
-      if (epoch === generation) exposure.value = normalized;
+
     } catch (error) {
       if (epoch !== generation) return;
+      if (cameraCapabilities.value) cameraCapabilities.value = { ...cameraCapabilities.value, exposureCompensation: undefined };
       scannerStore.setScannerMessage('Управление экспозицией недоступно на этой камере');
       console.warn('Не удалось изменить экспозицию:', error);
     }
@@ -257,10 +272,10 @@ export function useCameraScanner() {
         torch: nextValue
       });
 
-      if (epoch === generation) scannerStore.setTorchEnabled(nextValue);
+
     } catch (error) {
       if (epoch !== generation) return;
-      scannerStore.setTorchEnabled(false);
+      if (cameraCapabilities.value) cameraCapabilities.value = { ...cameraCapabilities.value, torch: false };
 
       scannerStore.setScannerMessage(
         'Не удалось переключить фонарик'
@@ -404,6 +419,7 @@ export function useCameraScanner() {
 
       if (video.srcObject === stream) video.srcObject = null;
       if (epoch !== generation) return;
+      releaseMediaTracks();
       throw error;
     }
   }
@@ -445,6 +461,7 @@ export function useCameraScanner() {
 
   function stopCamera(): void {
     generation++;
+    constraintTail = Promise.resolve();
     try {
       scannerControls?.stop();
     } catch (error) {
