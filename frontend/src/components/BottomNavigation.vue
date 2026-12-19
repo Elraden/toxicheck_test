@@ -10,7 +10,7 @@ import {
 import BottomNavigationItem from './ui/BottomNavigationItem.vue';
 import { useRoute } from 'vue-router';
 const route = useRoute();
-import { catalogDestination, scanDestination } from '@/navigationContext';
+import { catalogDestination, scanDestination, scanIngredientActive } from '@/navigationContext';
 </script>
 
 <template>
@@ -27,13 +27,13 @@ import { catalogDestination, scanDestination } from '@/navigationContext';
       </template>
     </BottomNavigationItem>
 
-    <BottomNavigationItem label="Скан" :to="scanDestination" variant="accent" :section-active="route.name === 'scan-result'">
+    <BottomNavigationItem label="Скан" :to="scanDestination" variant="accent" :section-active="route.name === 'scan-result' || scanIngredientActive">
       <template #icon>
         <ScanLine />
       </template>
     </BottomNavigationItem>
 
-    <BottomNavigationItem label="База знаний" :to="catalogDestination" :section-active="route.name === 'ingredient'">
+    <BottomNavigationItem label="База знаний" :to="catalogDestination" :section-active="route.name === 'ingredient' && !scanIngredientActive">
       <template #icon>
         <BookOpen />
       </template>

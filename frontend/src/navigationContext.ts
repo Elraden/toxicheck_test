@@ -6,6 +6,14 @@ export const scanDestination = shallowRef<RouteLocationRaw>({ name: 'scan' });
 export const catalogDestination = shallowRef<RouteLocationRaw>({ name: 'knowledge' });
 export const catalogRoot = shallowRef<RouteLocationRaw>({ name: 'knowledge' });
 let catalogOrigin = false;
+export const scanIngredientActive = shallowRef(false);
+let scanResultRoot: RouteLocationRaw | undefined;
+const scanIngredientStack: string[] = [];
+export function scanBackDestination(): RouteLocationRaw | undefined {
+  if (!scanIngredientActive.value) return undefined;
+  const id = scanIngredientStack[scanIngredientStack.length - 2];
+  return id ? { name: 'ingredient', params: { id } } : scanResultRoot;
+}
 const catalogStack: string[] = [];
 export function catalogBackDestination(): RouteLocationRaw | undefined {
   if (!catalogOrigin) return undefined;
@@ -20,6 +28,9 @@ export function discardCatalogScroll(): void { catalogScroll = 0; navigationEpoc
 export function saveCatalogScroll(top: number, key: string): void { if (browserSession.value && catalogOrigin) { catalogScroll = Math.max(0, Math.min(100000, top)); scrollKey = key; } }
 export function takeCatalogScroll(key: string): number { const top = browserSession.value && scrollKey === key ? catalogScroll : 0; catalogScroll = 0; scrollKey = ''; return top; }
 export function resetNavigation(): void {
+  scanIngredientActive.value = false;
+  scanIngredientStack.length = 0;
+  scanResultRoot = undefined;
   catalogStack.length = 0;
   scanDestination.value = { name: 'scan' };
   catalogDestination.value = { name: 'knowledge' };
@@ -40,7 +51,9 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
   if (!browserSession.value) { resetNavigation(); return; }
   // Only reproducible barcode results may be restored; OCR images and manual text
   // are transient scanner state and must never be copied into navigation history.
-  if (to.name === 'scan') scanDestination.value = { name: 'scan' };
+  if (to.name === 'scan') { scanDestination.value = { name: 'scan' }; scanResultRoot = undefined; scanIngredientStack.length = 0; }
+  if (to.name === 'scan-result') { scanResultRoot = { name: 'scan-result', params: { ...to.params } }; scanIngredientStack.length = 0; }
+  if (to.name !== 'ingredient') scanIngredientActive.value = false;
   if (to.name === 'scan-result' && typeof to.params.barcode === 'string' && /^(?:[0-9]{8}|[0-9]{12,14})$/.test(to.params.barcode)) {
     scanDestination.value = { name: 'scan-result', params: { barcode: to.params.barcode } };
   }
@@ -57,6 +70,16 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
     return;
   }
   if (to.name === 'ingredient' && typeof to.params.id === 'string') {
+    if (from.name === 'scan-result' || (from.name === 'ingredient' && scanIngredientActive.value)) {
+      scanIngredientActive.value = true;
+      catalogOrigin = false;
+      const id = to.params.id;
+      const existing = scanIngredientStack.lastIndexOf(id);
+      if (existing >= 0) scanIngredientStack.splice(existing + 1);
+      else { scanIngredientStack.push(id); if (scanIngredientStack.length > 32) scanIngredientStack.shift(); }
+      return;
+    }
+    scanIngredientActive.value = false;
     const saved = catalogDestination.value;
     const restored = ['home', 'history', 'preferences', 'scan', 'scan-result'].includes(String(from.name)) &&
       typeof saved === 'object' && 'name' in saved && saved.name === 'ingredient' &&
