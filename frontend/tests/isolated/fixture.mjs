@@ -1,11 +1,11 @@
 import { test as base, expect } from '@playwright/test';
 const origin = 'http://127.0.0.1:5181';
 const items = ['a','b'].map(id => ({id, name: 'Synthetic '+id, code: null, category: null, severity: 'unknown'}));
-const sessionFor = id => ({user: id ? {id, role:'user', account_kind:'guest', display_name:null} : null, csrf:id ? 'synthetic-'+id : null, admin:null, admin_csrf:null});
-const allowed = p => ['/','/favicon.ico','/@vite/client','/@vite/env','/app/home','/app/history','/app/knowledge','/app/preferences','/app/scan'].includes(p) || /^\/app\/knowledge\/[ab]$/.test(p) || /^\/(src|node_modules\/\.vite\/deps)\/[\w./@-]+$/.test(p);
+const sessionFor = (id, admin = false) => ({user: id ? {id, role:'user', account_kind:'guest', display_name:null} : null, csrf:id ? 'synthetic-'+id : null, admin:admin ? {id:'synthetic-admin',role:'admin',account_kind:'admin',display_name:null} : null, admin_csrf:admin ? 'synthetic-admin-token' : null});
+const allowed = p => ['/','/favicon.ico','/@vite/client','/@vite/env','/app/home','/app/history','/app/knowledge','/app/preferences','/app/scan','/app/admin'].includes(p) || /^\/app\/knowledge\/[ab]$/.test(p) || /^\/(src|node_modules\/\.vite\/deps)\/[\w./@-]+$/.test(p);
 export const test = base.extend({
   mock: async ({}, use) => {
-    await use({owner:null, preferences:{a:['a'],b:['b']}});
+    await use({owner:null, preferences:{a:['a'],b:['b']}, revisions:{a:1,b:1}, admin:false, holdRead:null});
   },
   context: async ({context, mock}, use) => {
     const unexpected = [];
@@ -13,11 +13,40 @@ export const test = base.extend({
       const req = route.request(), url = new URL(req.url()), p = url.pathname, method = req.method();
       const json = (body, status=200) => route.fulfill({status,json:body});
       if (url.origin !== origin) { unexpected.push('external request'); return route.abort(); }
-      if (p === '/api/auth/session' && method === 'GET') return json(sessionFor(mock.owner));
+      if (p === '/api/auth/session' && method === 'GET') return json(sessionFor(mock.owner, mock.admin));
       if (p === '/api/auth/guest' && method === 'POST' && req.headers()['x-toxicheck-request'] === '1') {
-        mock.owner ??= 'a'; return json(sessionFor(mock.owner));
+        mock.owner ??= 'a'; return json(sessionFor(mock.owner, mock.admin));
       }
-      if (p === '/api/preferences/me' && method === 'GET' && mock.owner) return json({excludedIngredientIds:mock.preferences[mock.owner],revision:1,localImported:true,unresolvedIds:[]});
+      const owner = mock.owner;
+      const snapshot = () => ({excludedIngredientIds:[...mock.preferences[owner]],revision:mock.revisions[owner],localImported:true,unresolvedIds:[]});
+      const validCsrf = token => !!token && req.headers()['x-toxicheck-request'] === '1' && req.headers()['x-csrf-token'] === token;
+      if (p === '/api/preferences/me' && ['GET','PUT'].includes(method)) {
+        if (!owner) return json({detail:'Unauthorized'},401);
+        if (method === 'GET') {
+          const data = snapshot(), hold = mock.holdRead;
+          if (hold) { mock.holdRead = null; hold.started(); await hold.release; }
+          return json(data);
+        }
+        if (!validCsrf('synthetic-'+owner)) return json({detail:'CSRF'},403);
+        const body = req.postDataJSON();
+        if (!Array.isArray(body?.excludedIngredientIds) || !body.excludedIngredientIds.every(id=>items.some(i=>i.id===id))) return json({detail:'Invalid IDs'},422);
+        if (body.revision !== mock.revisions[owner]) return json({detail:'Revision conflict'},409);
+        mock.preferences[owner] = [...new Set(body.excludedIngredientIds)];
+        mock.revisions[owner]++;
+        return json(snapshot());
+      }
+      if (p === '/api/auth/admin/login' && method === 'POST') {
+        if (!owner || !validCsrf('synthetic-'+owner)) return json({detail:'CSRF'},403);
+        const body = req.postDataJSON();
+        if (body?.login !== 'synthetic-admin' || body?.password !== 'synthetic-password') return json({detail:'Unauthorized'},401);
+        mock.admin = true;
+        return json(sessionFor(owner,true));
+      }
+      if (p === '/api/auth/admin/logout' && method === 'POST') {
+        if (!mock.admin || !validCsrf('synthetic-admin-token')) return json({detail:'CSRF'},403);
+        mock.admin = false;
+        return json(sessionFor(owner));
+      }
       if (p === '/api/preferences/catalog' && method === 'POST') {
         const ids = req.postDataJSON()?.ids;
         if (Array.isArray(ids) && ids.every(id=>items.some(i=>i.id===id))) return json(items.filter(i=>ids.includes(i.id)).map(i=>({...i,description:'Synthetic fixture',legacy_ids:[]})));
