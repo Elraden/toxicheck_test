@@ -1,0 +1,33 @@
+import { test, expect } from './fixture.mjs';
+test('catalog search survives tab switch and filter dialog Escape', async ({page}) => {
+  await page.goto('/app/home');
+  const nav=page.getByRole('navigation',{name:'Основная навигация'});
+  await expect(nav.getByRole('link')).toHaveCount(5);
+  await nav.getByRole('link',{name:'База знаний'}).click();
+  await expect(page.getByRole('heading',{name:'База знаний',exact:true})).toBeVisible();
+  const search=page.getByRole('searchbox',{name:'Поиск ингредиентов'});
+  await search.fill('Synthetic a');
+  await expect(page).toHaveURL(/q=Synthetic/);
+  await expect(page.getByRole('heading',{name:'Synthetic a',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Synthetic b',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Фильтры',exact:true}).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await nav.getByRole('link',{name:'История'}).click();
+  await expect(page).toHaveURL(/\/app\/history$/);
+  await nav.getByRole('link',{name:'База знаний'}).click();
+  await expect(search).toHaveValue('Synthetic a');
+});
+test('owner change invalidates previous profile exclusions', async ({page,mock}) => {
+  mock.owner='a';
+  await page.goto('/app/preferences');
+  await expect(page.getByRole('button',{name:'Убрать исключение: Synthetic a'})).toBeVisible();
+  mock.owner='b';
+  await page.evaluate(()=>{ const c=new BroadcastChannel('toxicheck.session.v1'); c.postMessage('changed'); c.close(); });
+  await expect(page.getByRole('button',{name:'Убрать исключение: Synthetic a'})).toHaveCount(0);
+  await page.getByRole('navigation',{name:'Основная навигация'}).getByRole('link',{name:'Главная'}).click();
+  await page.getByRole('navigation',{name:'Основная навигация'}).getByRole('link',{name:'Профиль'}).click();
+  await expect(page.getByRole('button',{name:'Убрать исключение: Synthetic b'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Убрать исключение: Synthetic a'})).toHaveCount(0);
+});
