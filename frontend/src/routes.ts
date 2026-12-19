@@ -125,13 +125,32 @@ export const router = createRouter({
   }
 });
 
-router.afterEach((to, from, failure) => { if (!failure) rememberNavigation(to, from); });
-
-// Remove owner-specific catalog query from the active URL on identity change.
-watch(() => browserSession.value?.user?.id, (id, previous) => {
-  if (!previous || id === previous) return;
+// History markers contain no owner identifiers or result payloads.
+let sessionGeneration = crypto.randomUUID();
+let identityChanged = false;
+let restoringHistory = false;
+const protectedRoute = (name: unknown) => ['knowledge', 'ingredient', 'scan-result'].includes(String(name));
+window.addEventListener('popstate', () => { restoringHistory = true; }, { capture: true });
+router.beforeEach(to => {
+  const restoring = restoringHistory;
+  restoringHistory = false;
+  if (restoring && protectedRoute(to.name) &&
+      (history.state?.tcSessionGeneration !== sessionGeneration) &&
+      (identityChanged || history.state?.tcSessionGeneration)) {
+    return { name: to.name === 'scan-result' ? 'scan' : 'knowledge', replace: true };
+  }
+});
+router.afterEach((to, from, failure) => {
+  if (failure) return;
+  history.replaceState({ ...history.state, tcSessionGeneration: sessionGeneration }, '', location.href);
+  rememberNavigation(to, from);
+});
+watch([() => browserSession.value?.user?.id, () => browserSession.value?.admin?.id], (ids, previous) => {
+  if (!previous.some(Boolean) || ids.every((id, index) => id === previous[index])) return;
+  sessionGeneration = crypto.randomUUID();
+  identityChanged = true;
   const current = router.currentRoute.value;
-  if (current.name === 'knowledge' || current.name === 'ingredient') {
-    void router.replace({ name: 'knowledge' });
+  if (protectedRoute(current.name)) {
+    void router.replace({ name: current.name === 'scan-result' ? 'scan' : 'knowledge', force: true });
   }
 }, { flush: 'sync' });
