@@ -74,3 +74,8 @@ class ValidationInput(Payload):
 
 class LinkCaseInput(Payload):
     case_id: UUID
+
+
+class ExportExclusionInput(Payload):
+    excluded: bool
+    reason: str = Field(default='', max_length=1000)
