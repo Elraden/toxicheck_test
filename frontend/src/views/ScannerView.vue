@@ -107,8 +107,9 @@ function pointerDown(event: PointerEvent): void {
   (event.currentTarget as HTMLVideoElement).setPointerCapture(event.pointerId);
   activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   if (activePointers.size === 2) {
-    const points = [...activePointers.values()];
-    pinchStartDistance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+    const [first, second] = activePointers.values();
+    if (!first || !second) return;
+    pinchStartDistance = Math.hypot(first.x - second.x, first.y - second.y);
     pinchStartZoom = zoom.value;
     pinchRequestedZoom = zoom.value;
   }
@@ -116,8 +117,9 @@ function pointerDown(event: PointerEvent): void {
 function pointerMove(event: PointerEvent): void {
   if (!activePointers.has(event.pointerId) || activePointers.size !== 2 || !pinchStartDistance) return;
   activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-  const points = [...activePointers.values()];
-  const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+  const [first, second] = activePointers.values();
+  if (!first || !second) return;
+  const distance = Math.hypot(first.x - second.x, first.y - second.y);
   pinchRequestedZoom = pinchStartZoom * distance / pinchStartDistance;
 }
 function pointerUp(event: PointerEvent): void {
