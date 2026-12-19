@@ -9,8 +9,7 @@ import { ShieldAlert, X } from 'lucide-vue-next';
 import ExclusionIngredientCard from '@/components/ExclusionIngredientCard.vue';
 import { useLazyIngredients } from '@/composables/useLazyIngredients';
 import { getSelectedPreferenceIngredients, type IngredientSummary } from '@/services/backendApi';
-import { loadPersonalPreferences, personalExclusions, preferencesLoaded, preferencesError, preferencesNotice,
-  preferencesSaving, preferencesRetryable, savePersonalPreferences, setPersonalExclusions } from '@/services/personalExclusions';
+import { loadPersonalPreferences, personalExclusions, preferencesLoaded, preferencesError, preferencesNotice, preferencesSaving, preferencesRetryable, savePersonalPreferences, setPersonalExclusions } from '@/services/personalExclusions';
 import { browserSession } from '@/services/userSession';
 
 const selectedIds = personalExclusions;

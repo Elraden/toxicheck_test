@@ -111,7 +111,7 @@ onBeforeUnmount(() => controller?.abort());
       <div class="detail-content">
         <section class="detail-section assessment-section">
           <ShieldQuestion class="section-icon section-icon--assessment" aria-hidden="true" />
-          <div><h3>Регуляторная оценка</h3><IngredientSafetyBadge :severity="ingredient.severity" /><p>{{ assessmentText }}</p></div>
+          <div><h3>Регуляторная оценка</h3><IngredientSafetyBadge explain :severity="ingredient.severity" /><p>{{ assessmentText }}</p></div>
         </section>
         <section class="detail-section">
           <ShieldAlert class="section-icon" aria-hidden="true" />
