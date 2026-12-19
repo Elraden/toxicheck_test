@@ -16,10 +16,11 @@ const query = ref('');
 const kind = ref('all');
 const status = ref('all');
 const filtersOpen = ref(false);
+const filterSheet = ref<InstanceType<typeof BottomSheet> | null>(null);
 const draftKind = ref('all');
 const draftStatus = ref('all');
 function openFilters() { draftKind.value = kind.value; draftStatus.value = status.value; filtersOpen.value = true; }
-function applyFilters() { kind.value = draftKind.value; status.value = draftStatus.value; filtersOpen.value = false; navigate(); }
+function applyFilters() { const nextKind = draftKind.value, nextStatus = draftStatus.value; void filterSheet.value?.closeSheet(() => { kind.value = nextKind; status.value = nextStatus; navigate(); }); }
 watch(() => route.fullPath, () => { filtersOpen.value = false; });
 const { items, total, loading, error, sentinel, hasMore, loadMore } = useLazyIngredients(query, kind, status);
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -91,7 +92,7 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
         <button v-if="query" class="icon-button" type="button" aria-label="Очистить поиск" title="Очистить поиск" @click="query = ''; search()"><X /></button>
       </form>
       <button class="text-button" type="button" @click="openFilters">Фильтры</button>
-      <BottomSheet v-if="filtersOpen" title="Фильтры каталога" @close="filtersOpen = false">
+      <BottomSheet ref="filterSheet" v-if="filtersOpen" title="Фильтры каталога" @close="filtersOpen = false">
       <div class="catalog-filters">
         <div class="catalog-filter">
         <label for="ingredient-kind">Ингредиенты</label>

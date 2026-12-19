@@ -76,6 +76,8 @@ const analysisLoading = ref(false);
 const analysisError = ref('');
 const showReasons = ref(false);
 const quickIngredient = ref<IngredientItem | null>(null);
+const ingredientSheet = ref<InstanceType<typeof BottomSheet> | null>(null);
+function openFullIngredient() { const id = quickIngredient.value?.id; if (id) void ingredientSheet.value?.closeSheet(() => { void router.push({ name: 'ingredient', params: { id }, query: { section: 'scan' } }); }); }
 watch(() => route.fullPath, () => { quickIngredient.value = null; });
 const correctionsSaved = ref(0);
 let analysisController: AbortController | undefined;
@@ -712,12 +714,12 @@ onBeforeUnmount(() => {
         <p v-if="correctionsSaved" class="correction-saved" role="status">Исправления сохранены: {{ correctionsSaved }}</p>
       </template>
     </main>
-    <BottomSheet v-if="quickIngredient" :title="quickIngredient.name" @close="quickIngredient = null">
+    <BottomSheet ref="ingredientSheet" v-if="quickIngredient" :title="quickIngredient.name" @close="quickIngredient = null">
       <p v-if="quickIngredient.code">{{ quickIngredient.code }}</p>
       <p v-if="quickIngredient.matchedBy === 'similarity'">Возможное совпадение. Сверьте с этикеткой.</p>
       <IngredientRules v-if="quickIngredient.rules.length" :rules="quickIngredient.rules" />
       <p v-else>В результате нет сведений об условиях применения.</p>
-      <RouterLink :to="{ name: 'ingredient', params: { id: quickIngredient.id }, query: { section: 'scan' } }">Полная карточка ингредиента</RouterLink>
+      <button type="button" @click="openFullIngredient">Полная карточка ингредиента</button>
     </BottomSheet>
   </section>
 </template>

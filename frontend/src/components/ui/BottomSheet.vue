@@ -10,15 +10,19 @@ let marker = '';
 let disposed = false;
 let opening: Promise<unknown> | undefined;
 let closing = false;
-function onBack() { if (marker && history.state?.tcSheet !== marker) emit('close'); }
-async function closeSheet() {
+let afterClose: (() => void) | undefined;
+function finishClose() { const action = afterClose; afterClose = undefined; emit('close'); action?.(); }
+function onBack() { if (marker && history.state?.tcSheet !== marker) finishClose(); }
+async function closeSheet(action?: () => void) {
   if (closing) return;
   closing = true;
+  afterClose = action;
   await opening;
   if (disposed) return;
   if (marker && history.state?.tcSheet === marker) router.back();
-  else emit('close');
+  else finishClose();
 }
+defineExpose({ closeSheet });
 onMounted(() => {
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   dialog.value?.showModal();
@@ -39,8 +43,8 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <dialog ref="dialog" class="sheet" :aria-label="title" @cancel.prevent="closeSheet">
-    <header><h2>{{ title }}</h2><button autofocus type="button" @click="closeSheet">Закрыть</button></header>
+  <dialog ref="dialog" class="sheet" :aria-label="title" @cancel.prevent="closeSheet()">
+    <header><h2>{{ title }}</h2><button autofocus type="button" @click="closeSheet()">Закрыть</button></header>
     <slot />
   </dialog>
 </template>
