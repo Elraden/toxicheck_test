@@ -135,6 +135,8 @@ class ResearchService:
     async def detail(self, run_id, user_id=None, admin=False, reveal=False):
         if not admin:
             row = await self.owned(run_id, user_id)
+            row.pop('export_excluded', None)
+            row.pop('export_exclusion_reason', None)
         else:
             record = (await self.db.execute(text('''SELECT r.*, c.title AS case_title, s.title AS study_title
                 FROM research.runs r JOIN research.cases c ON c.id=r.case_id
