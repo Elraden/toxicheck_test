@@ -4,7 +4,7 @@ import { catalogRoot } from '@/navigationContext';
 import SystemState from '@/components/ui/SystemState.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeft, Heart, FileText, FlaskConical, Leaf, Info, ShieldQuestion } from 'lucide-vue-next';
+import { ArrowLeft, Heart, FileText, FlaskConical, Leaf, Info, ShieldQuestion, ShieldAlert } from 'lucide-vue-next';
 import IngredientSafetyBadge from '@/components/IngredientSafetyBadge.vue';
 import IngredientRules from '@/components/IngredientRules.vue';
 import { getIngredient, type IngredientDetail } from '@/services/backendApi';
@@ -114,8 +114,8 @@ onBeforeUnmount(() => controller?.abort());
           <div><h3>Регуляторная оценка</h3><IngredientSafetyBadge :severity="ingredient.severity" /><p>{{ assessmentText }}</p></div>
         </section>
         <section class="detail-section">
-          <ShieldQuestion class="section-icon" aria-hidden="true" />
-          <div><h3>Личное ограничение</h3><p v-if="personallyExcluded" class="personal-label">В ваших исключениях</p><p v-if="!preferencesLoaded">Личные настройки недоступны или загружаются.</p><button class="retry-button" :disabled="!preferencesLoaded || preferencesSaving || !!preferencesError" :aria-pressed="personallyExcluded" @click="toggleExclusion">{{ personallyExcluded ? "Убрать исключение" : "Добавить исключение" }}</button><p v-if="preferencesSaving" role="status">Сохранение…</p><p v-if="preferencesError" role="alert">{{ preferencesError }}. Изменения не подтверждены сервером.</p><button v-if="preferencesError && preferencesLoaded" class="retry-button" :disabled="preferencesSaving" @click="loadPersonalPreferences(true).catch(() => {})">Загрузить сохранённые настройки (отменить несохранённые изменения)</button><button v-if="preferencesError || !preferencesLoaded" class="retry-button" :disabled="preferencesSaving" @click="preferencesLoaded ? savePersonalPreferences() : loadPersonalPreferences().catch(() => {})">Повторить</button><p>Не изменяет регуляторную оценку.</p><RouterLink :to="{ name: 'preferences' }">Настройки исключений</RouterLink></div>
+          <ShieldAlert class="section-icon" aria-hidden="true" />
+          <div><h3>Личное ограничение</h3><p v-if="personallyExcluded" class="personal-label">{{ preferencesError || preferencesSaving ? "В ваших исключениях (изменения не подтверждены)" : "В ваших исключениях" }}</p><p v-if="!preferencesLoaded">Личные настройки недоступны или загружаются.</p><button class="retry-button" :disabled="!preferencesLoaded || preferencesSaving || !!preferencesError" :aria-pressed="personallyExcluded" @click="toggleExclusion">{{ personallyExcluded ? "Убрать исключение" : "Добавить исключение" }}</button><p v-if="preferencesSaving" role="status">Сохранение…</p><p v-if="preferencesError" role="alert">{{ preferencesError }}. Изменения не подтверждены сервером.</p><button v-if="preferencesError && preferencesLoaded" class="retry-button" :disabled="preferencesSaving" @click="loadPersonalPreferences(true).catch(() => {})">Загрузить сохранённые настройки (отменить несохранённые изменения)</button><button v-if="preferencesError || !preferencesLoaded" class="retry-button" :disabled="preferencesSaving" @click="preferencesLoaded ? savePersonalPreferences() : loadPersonalPreferences().catch(() => {})">Повторить</button><p>Не изменяет регуляторную оценку.</p><RouterLink :to="{ name: 'preferences' }">Настройки исключений</RouterLink></div>
         </section>
         <section class="detail-section">
           <FileText class="section-icon section-icon--description" aria-hidden="true" />

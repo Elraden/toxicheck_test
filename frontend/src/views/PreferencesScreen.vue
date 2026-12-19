@@ -93,9 +93,9 @@ onBeforeUnmount(() => selectionController?.abort());
       <p v-else-if="preferencesLoaded && !preferencesError" class="muted" role="status">Сохранено в профиле</p>
       <p v-if="preferencesNotice" class="muted">{{ preferencesNotice }}</p>
       <div v-if="preferencesError" role="alert">
-        <p>{{ preferencesError }}</p>
+        <p>{{ preferencesError }}. Изменения не подтверждены сервером.</p>
         <button v-if="preferencesLoaded" class="text-button" @click="savePersonalPreferences">Повторить сохранение</button>
-        <button class="text-button" :disabled="preferencesSaving" @click="reloadPreferences">Загрузить сохранённые настройки</button>
+        <button class="text-button" :disabled="preferencesSaving" @click="reloadPreferences">Загрузить сохранённые настройки (отменить несохранённые изменения)</button>
       </div>
     </section>
 
