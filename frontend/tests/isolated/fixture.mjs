@@ -2,7 +2,7 @@ import { test as base, expect } from '@playwright/test';
 const origin = 'http://127.0.0.1:5181';
 const items = ['a','b','milk'].map(id => ({id, name: 'Synthetic '+id, code: null, category: null, severity: 'unknown'}));
 const sessionFor = (id, admin = false) => ({user: id ? {id, role:'user', account_kind:'guest', display_name:null} : null, csrf:id ? 'synthetic-'+id : null, admin:admin ? {id:'synthetic-admin',role:'admin',account_kind:'admin',display_name:null} : null, admin_csrf:admin ? 'synthetic-admin-token' : null});
-const allowed = p => ['/','/favicon.ico','/@vite/client','/@vite/env','/app/home','/app/history','/app/knowledge','/app/preferences','/app/scan','/app/admin','/app/research/invitation','/app/research/tasks/11111111-1111-4111-8111-111111111111','/app/research/run1'].includes(p) || /^\/app\/knowledge\/[ab]$/.test(p) || /^\/(src|node_modules\/\.vite\/deps)\/[\w./@-]+$/.test(p);
+const allowed = p => ['/','/favicon.ico','/@vite/client','/@vite/env','/app/home','/app/history','/app/knowledge','/app/preferences','/app/scan','/app/admin','/app/research/invitation','/app/research/tasks/11111111-1111-4111-8111-111111111111','/app/research/run1','/app/research/barcode-run'].includes(p) || /^\/app\/knowledge\/[ab]$/.test(p) || /^\/(src|node_modules\/\.vite\/deps)\/[\w./@-]+$/.test(p);
 export const test = base.extend({
   mock: async ({}, use) => {
     await use({owner:null, preferences:{a:['a'],b:['b']}, revisions:{a:1,b:1}, admin:false, holdRead:null, holdWrite:null, handlers:new Map()});
@@ -14,7 +14,7 @@ export const test = base.extend({
       const json = (body, status=200) => route.fulfill({status,json:body});
       if (url.origin !== origin) { unexpected.push('external request'); return route.abort(); }
       const handler = mock.handlers.get(method+' '+p);
-      if (handler && ['POST /api/scan/composition','POST /api/analysis','POST /api/scan/corrections',"POST /api/research/invitations/exchange","GET /api/research/enrollments/11111111-1111-4111-8111-111111111111","POST /api/research/enrollments/11111111-1111-4111-8111-111111111111/rating","POST /api/research/runs","GET /api/research/runs/run1"].includes(method+' '+p)) return handler(req,json);
+      if (handler && (['POST /api/scan/composition','POST /api/analysis','POST /api/scan/corrections',"POST /api/research/invitations/exchange","GET /api/research/enrollments/11111111-1111-4111-8111-111111111111","POST /api/research/enrollments/11111111-1111-4111-8111-111111111111/rating","POST /api/research/runs","GET /api/research/runs/run1","GET /api/research/runs/barcode-run","POST /api/research/runs/barcode-run/barcode/attempts","POST /api/research/runs/barcode-run/stage"].includes(method+' '+p) || (method==='POST' && /^\/api\/research\/runs\/barcode-run\/barcode\/attempts\/[0-9a-f-]{36}\/(finish|timing)$/.test(p)))) return handler(req,json);
       if (p === '/api/auth/session' && method === 'GET') return json(sessionFor(mock.owner, mock.admin));
       if (p === '/api/auth/guest' && method === 'POST' && req.headers()['x-toxicheck-request'] === '1') {
         mock.owner ??= 'a'; return json(sessionFor(mock.owner, mock.admin));
