@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import ContextTip from "@/components/ContextTip.vue";
 import SystemState from '@/components/ui/SystemState.vue';
 </script>
 
 <template>
   <main class="history">
     <h1>История проверок</h1>
+    <ContextTip tip="history" message="Сохранение истории пока недоступно. Можно перейти к новой проверке." />
     <SystemState kind="empty" message="Сохранение истории проверок пока недоступно.">
       <p class="history__note">Здесь будут отображаться сохранённые проверки продуктов, когда эта функция станет доступна.</p>
       <RouterLink class="history__action" :to="{ name: 'scan' }">Проверить продукт</RouterLink>

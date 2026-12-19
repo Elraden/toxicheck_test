@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContextTip from "@/components/ContextTip.vue";
 import { saveCatalogScroll, takeCatalogScroll, navigationEpoch } from '@/navigationContext';
 import BottomSheet from '@/components/ui/BottomSheet.vue';
 import SystemState from '@/components/ui/SystemState.vue';
@@ -82,6 +83,7 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
       <h1>База знаний</h1>
       <BookOpen class="header-symbol" aria-hidden="true" />
     </header>
+    <ContextTip tip="catalog" message="Ищите по названию или E-коду. Фильтры помогают сузить список." />
     <div class="knowledge-content">
       <form class="search-field" role="search" @submit.prevent="navigate()">
         <Search aria-hidden="true" />

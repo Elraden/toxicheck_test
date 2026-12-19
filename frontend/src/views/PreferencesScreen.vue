@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import TrainingGuide from "@/components/TrainingGuide.vue";
+import { tipsEnabled, setTipsEnabled } from "@/services/tutorial";
+import { ref as tutorialRef } from "vue";
+const trainingOpen = tutorialRef(false);
+import ContextTip from "@/components/ContextTip.vue";
 import SystemState from '@/components/ui/SystemState.vue';
 import { useDesignTheme, type ThemePreference } from '@/design/theme';
 import Card from '@/components/ui/Card.vue';
@@ -71,11 +76,13 @@ onBeforeUnmount(() => selectionController?.abort());
       <div><p class="preferences__eyebrow">Персональные исключения</p><h1>Профиль</h1></div>
       <span class="preferences__counter" :aria-label="`Количество исключений: ${selectedIds.length}`"><ShieldAlert :size="18" aria-hidden="true" />{{ selectedIds.length }}</span>
     </header>
+    <ContextTip tip="preferences" message="Личные исключения сохраняются в текущем профиле и учитываются отдельно от оценки." />
     <section class="profile-session" aria-label="Профиль">
       <div><h2>{{ browserSession?.user ? 'Гостевой профиль' : 'Профиль не подтверждён' }}</h2><p class="muted">Исключения привязаны к текущей гостевой сессии. Тема оформления хранится отдельно.</p></div>
       <RouterLink :to="{ name: 'admin' }">{{ browserSession?.admin ? 'Админ-режим' : 'Вход администратора' }}</RouterLink>
     </section>
     <Card class="theme-panel"><label for="tc-theme">Тема оформления</label><select id="tc-theme" :value="preference" @change="setTheme(($event.target as HTMLSelectElement).value as ThemePreference)"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></Card>
+    <Card><label><input type="checkbox" :checked="tipsEnabled" @change="setTipsEnabled(($event.target as HTMLInputElement).checked)" /> Контекстные подсказки</label><button type="button" class="text-button" :aria-expanded="trainingOpen" @click="trainingOpen = !trainingOpen">Повторить обучение</button><TrainingGuide v-if="trainingOpen" @close="trainingOpen = false" /></Card>
     <section class="selected-panel">
       <header class="selected-panel__header"><h2>Исключаю</h2><button v-if="selectedIds.length" class="text-button" :disabled="!canEdit" @click="clearConfirmation = true">Очистить</button></header>
       <p class="muted">Личные исключения не изменяют регуляторную оценку ингредиентов.</p>

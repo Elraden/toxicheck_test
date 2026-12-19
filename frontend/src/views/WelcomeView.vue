@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TrainingGuide from "@/components/TrainingGuide.vue";
 import { useDesignTheme } from '@/design/theme';
 import '@/design/tokens.css';
 const { resolved } = useDesignTheme();
@@ -63,7 +64,8 @@ import { ScanLine, Filter, FileText } from 'lucide-vue-next';
     </section>
     <section class="welcome__guide" aria-label="Как читать результаты">
       <button type="button" class="welcome__button welcome__button--secondary" :aria-expanded="showGuide" aria-controls="welcome-guide" @click="showGuide = !showGuide">{{ showGuide ? 'Скрыть подсказку' : 'Как читать результаты' }}</button>
-      <div v-show="showGuide" id="welcome-guide">
+      <div v-if="showGuide" id="welcome-guide">
+        <TrainingGuide @close="showGuide = false" />
         <p>Оценка ингредиента и ваши личные ограничения отображаются отдельно. Читайте текст статуса и пояснения, а не только цвет.</p>
         <ul class="welcome__legend">
           <li><IngredientSafetyBadge severity="neutral" /> Зелёный: нет предупреждений по имеющейся оценке.</li>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContextTip from "@/components/ContextTip.vue";
 import { browserSession } from '@/services/userSession';
 import SystemState from '@/components/ui/SystemState.vue';
 import {
@@ -757,6 +758,7 @@ onBeforeUnmount(() => {
       <button type="button" :aria-pressed="orientation === 'portrait'" :disabled="modeSwitchDisabled" title="Вертикально" aria-label="Вертикально" @click="selectOrientation('portrait')"><Smartphone /></button>
     </div>
     </header>
+    <ContextTip tip="scan" message="Выберите штрихкод или состав. При недоступной камере используйте ручной ввод или фото состава." />
     <form v-if="manualEntry" class="manual-form" @submit.prevent="submitManual">
       <label for="manual-value">{{ mode === 'barcode' ? 'Штрихкод' : 'Состав с упаковки' }}</label>
       <input v-if="mode === 'barcode'" id="manual-value" v-model="manualValue" inputmode="numeric" maxlength="14" autocomplete="off" :disabled="modeSwitchDisabled" />
