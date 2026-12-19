@@ -70,7 +70,7 @@ const {
 
   canZoom,
   canUseTorch,
-  canUseExposure, exposureMin, exposureMax, exposureStep,
+  canUseExposure, exposureMin, exposureMax, exposureStep, exposure,
 
   zoomMin,
   zoomMax,
@@ -121,7 +121,7 @@ function pointerUp(event: PointerEvent): void {
   if (activePointers.size < 2) pinchStartDistance = 0;
 }
 function stopForPageLifecycle(): void {
-  if (!componentMounted) return;
+  if (!componentMounted || resumeCameraOnReturn) return;
   resumeCameraOnReturn = !manualEntry.value && !galleryEntry.value && !galleryOnly.value &&
     (status.value === 'scanning' || status.value === 'starting');
   if (!resumeCameraOnReturn) return;
@@ -761,7 +761,7 @@ onBeforeUnmount(() => {
       }" />
 
       <CameraControls v-if="status === 'scanning'" :can-zoom="canZoom" :zoom="zoom" :zoom-min="zoomMin"
-        :zoom-max="zoomMax" :zoom-step="zoomStep"  :can-use-torch="canUseTorch" :torch-enabled="torchEnabled" :can-use-exposure="canUseExposure" :exposure-min="exposureMin" :exposure-max="exposureMax" :exposure-step="exposureStep" @exposure-change="setExposure"
+        :zoom-max="zoomMax" :zoom-step="zoomStep"  :can-use-torch="canUseTorch" :torch-enabled="torchEnabled" :can-use-exposure="canUseExposure" :exposure-min="exposureMin" :exposure-max="exposureMax" :exposure-step="exposureStep" :exposure="exposure" @exposure-change="setExposure"
         @zoom-change="handleZoomChange" @torch-toggle="handleTorchToggle" />
 
       <div v-if="

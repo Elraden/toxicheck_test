@@ -86,6 +86,8 @@ export function useCameraScanner() {
   const videoElement =
     ref<HTMLVideoElement | null>(null);
 
+  const exposure = ref(0);
+
   const cameraCapabilities =
     ref<ExtendedCameraCapabilities | null>(null);
 
@@ -229,7 +231,8 @@ export function useCameraScanner() {
     const epoch = generation;
     const normalized = Math.min(capability.max, Math.max(capability.min, value));
     try {
-      await track.applyConstraints({ advanced: [{ exposureCompensation: normalized } as MediaTrackConstraintSet] });
+      await applyCameraConstraint({ exposureCompensation: normalized });
+      if (epoch === generation) exposure.value = normalized;
     } catch (error) {
       if (epoch !== generation) return;
       scannerStore.setScannerMessage('Управление экспозицией недоступно на этой камере');
@@ -302,6 +305,8 @@ export function useCameraScanner() {
 
     const settings =
       track.getSettings() as ExtendedCameraSettings;
+
+    exposure.value = settings.exposureCompensation ?? 0;
 
     const width =
       settings.width ?? video.videoWidth;
@@ -427,6 +432,7 @@ export function useCameraScanner() {
     mediaStream = null;
     cameraTrack = null;
     cameraCapabilities.value = null;
+    exposure.value = 0;
 
     scannerStore.setTorchEnabled(false);
     scannerStore.setCameraResolution('Не определено');
@@ -652,6 +658,6 @@ export function useCameraScanner() {
     toggleTorch,
 
     captureCurrentFrame,
-    canUseExposure, exposureMin, exposureMax, exposureStep, setExposure
+    canUseExposure, exposureMin, exposureMax, exposureStep, exposure, setExposure
   };
 }

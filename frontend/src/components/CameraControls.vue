@@ -18,6 +18,7 @@ type CameraControlsProps = {
   exposureMin?: number;
   exposureMax?: number;
   exposureStep?: number;
+  exposure?: number;
 
   disabled?: boolean;
 };
@@ -67,7 +68,7 @@ function handleZoomChange(event: Event): void {
 
     <label v-if="canUseExposure" class="camera-controls__zoom">
       <span>Экспозиция</span>
-      <input class="camera-controls__range" type="range" :min="exposureMin ?? 0" :max="exposureMax ?? 0" :step="exposureStep ?? 0.1" :disabled="disabled" aria-label="Экспозиция камеры" @input="handleExposureChange">
+      <input class="camera-controls__range" type="range" :min="exposureMin ?? 0" :max="exposureMax ?? 0" :step="exposureStep ?? 0.1" :value="exposure ?? 0" :disabled="disabled" aria-label="Экспозиция камеры" @input="handleExposureChange">
     </label>
     <button v-if="canUseTorch" class="camera-controls__torch" type="button" :disabled="disabled"
       :aria-pressed="torchEnabled" :aria-label="torchEnabled
