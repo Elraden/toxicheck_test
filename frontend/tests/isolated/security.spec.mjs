@@ -46,6 +46,19 @@ function gate() {
   const pending = new Promise(resolve => { release = resolve; });
   return {entered, started, release:pending, open:release};
 }
+function observeSettlement(page, delayed) {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  const dispose = () => {
+    page.off('requestfinished', finish);
+    page.off('requestfailed', fail);
+  };
+  const finish = request => { if (request === delayed) { dispose(); resolve('finished'); } };
+  const fail = request => { if (request === delayed) { dispose(); resolve('failed'); } };
+  page.on('requestfinished', finish);
+  page.on('requestfailed', fail);
+  return {promise, dispose};
+}
 async function changeOwner(page,mock) {
   mock.owner='b';
   await page.evaluate(()=>{const c=new BroadcastChannel('toxicheck.session.v1'); c.postMessage('changed'); c.close();});
@@ -65,13 +78,11 @@ test('revision conflict through profile restores confirmed selection', async ({p
 test('old preference read cannot populate new owner profile', async ({page,mock}) => {
   mock.owner='a';
   const hold=gate(); mock.holdRead=hold;
+  let settlement;
   try {
     await page.goto('/app/preferences');
     const delayed = await hold.entered;
-    const settled = Promise.race([
-      page.waitForEvent('requestfinished', {predicate: request => request === delayed}),
-      page.waitForEvent('requestfailed', {predicate: request => request === delayed}),
-    ]);
+    settlement = observeSettlement(page, delayed);
     await changeOwner(page,mock);
     await expect.poll(()=>page.evaluate(async()=> (await (await fetch('/api/auth/session')).json()).user.id)).toBe('b');
     await expect.poll(()=>page.evaluate(async()=> (await import('/src/services/userSession.ts')).browserSession.value?.user?.id)).toBe('b');
@@ -79,24 +90,22 @@ test('old preference read cannot populate new owner profile', async ({page,mock}
     await expect(chip(page,'b')).toBeVisible();
     await expect(chip(page,'a')).toHaveCount(0);
     hold.open();
-    await settled;
+    await settlement.promise;
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await expect(chip(page,'b')).toBeVisible();
     await expect(chip(page,'a')).toHaveCount(0);
-  } finally { hold.open(); }
+  } finally { settlement?.dispose(); hold.open(); }
 });
 test('old save response cannot replace new owner exclusions', async ({page,mock}) => {
   mock.owner='a';
   await page.goto('/app/preferences');
   await expect(chip(page,'a')).toBeVisible();
   const hold=gate(); mock.holdWrite=hold;
+  let settlement;
   try {
     await chip(page,'a').click();
     const delayed = await hold.entered;
-    const settled = Promise.race([
-      page.waitForEvent('requestfinished', {predicate: request => request === delayed}),
-      page.waitForEvent('requestfailed', {predicate: request => request === delayed}),
-    ]);
+    settlement = observeSettlement(page, delayed);
     await changeOwner(page,mock);
     await expect(page.getByText('Настройки пока недоступны. Редактирование отключено.')).toBeVisible();
     await expect.poll(()=>page.evaluate(async()=> (await import('/src/services/userSession.ts')).browserSession.value?.user?.id)).toBe('b');
@@ -104,12 +113,12 @@ test('old save response cannot replace new owner exclusions', async ({page,mock}
     await expect(chip(page,'b')).toBeVisible();
     await expect(chip(page,'a')).toHaveCount(0);
     hold.open();
-    await settled;
+    await settlement.promise;
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await expect(chip(page,'b')).toBeVisible();
     await expect(chip(page,'a')).toHaveCount(0);
     expect(mock.preferences.b).toEqual(['b']);
-  } finally { hold.open(); }
+  } finally { settlement?.dispose(); hold.open(); }
 });
 test('admin UI login and logout preserve guest owner', async ({page,mock}) => {
   mock.owner='a';
