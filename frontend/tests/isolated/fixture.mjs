@@ -5,7 +5,7 @@ const sessionFor = (id, admin = false) => ({user: id ? {id, role:'user', account
 const allowed = p => ['/','/favicon.ico','/@vite/client','/@vite/env','/app/home','/app/history','/app/knowledge','/app/preferences','/app/scan','/app/admin'].includes(p) || /^\/app\/knowledge\/[ab]$/.test(p) || /^\/(src|node_modules\/\.vite\/deps)\/[\w./@-]+$/.test(p);
 export const test = base.extend({
   mock: async ({}, use) => {
-    await use({owner:null, preferences:{a:['a'],b:['b']}, revisions:{a:1,b:1}, admin:false, holdRead:null});
+    await use({owner:null, preferences:{a:['a'],b:['b']}, revisions:{a:1,b:1}, admin:false, holdRead:null, holdWrite:null});
   },
   context: async ({context, mock}, use) => {
     const unexpected = [];
@@ -33,7 +33,9 @@ export const test = base.extend({
         if (body.revision !== mock.revisions[owner]) return json({detail:'Revision conflict'},409);
         mock.preferences[owner] = [...new Set(body.excludedIngredientIds)];
         mock.revisions[owner]++;
-        return json(snapshot());
+        const data = snapshot(), hold = mock.holdWrite;
+        if (hold) { mock.holdWrite = null; hold.started(); await hold.release; }
+        return json(data);
       }
       if (p === '/api/auth/admin/login' && method === 'POST') {
         if (!owner || !validCsrf('synthetic-'+owner)) return json({detail:'CSRF'},403);
@@ -47,6 +49,7 @@ export const test = base.extend({
         mock.admin = false;
         return json(sessionFor(owner));
       }
+      if (p === '/api/admin/me' && method === 'GET') return mock.admin ? json(sessionFor(owner,true).admin) : json({detail:'Unauthorized'},401);
       if (p === '/api/preferences/catalog' && method === 'POST') {
         const ids = req.postDataJSON()?.ids;
         if (Array.isArray(ids) && ids.every(id=>items.some(i=>i.id===id))) return json(items.filter(i=>ids.includes(i.id)).map(i=>({...i,description:'Synthetic fixture',legacy_ids:[]})));

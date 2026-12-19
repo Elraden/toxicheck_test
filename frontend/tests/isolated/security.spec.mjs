@@ -39,3 +39,74 @@ test('admin mock separates guest and admin tokens', async ({page,mock}) => {
   expect(logout.data.user.id).toBe('a');
   expect(mock.preferences.a).toEqual(['a']);
 });
+
+function gate() {
+  let started, release;
+  const entered = new Promise(resolve => { started = resolve; });
+  const pending = new Promise(resolve => { release = resolve; });
+  return {entered, started, release:pending, open:release};
+}
+async function changeOwner(page,mock) {
+  mock.owner='b';
+  await page.evaluate(()=>{const c=new BroadcastChannel('toxicheck.session.v1'); c.postMessage('changed'); c.close();});
+}
+const chip = (page,id) => page.getByRole('button',{name:'Убрать исключение: Synthetic '+id});
+test('revision conflict through profile restores confirmed selection', async ({page,mock}) => {
+  mock.owner='a';
+  await page.goto('/app/preferences');
+  await expect(chip(page,'a')).toBeVisible();
+  mock.revisions.a=2;
+  await chip(page,'a').click();
+  await expect(page.getByText(/Revision conflict/)).toBeVisible();
+  await expect(chip(page,'a')).toBeVisible();
+  expect(mock.preferences.a).toEqual(['a']);
+  expect(mock.preferences.b).toEqual(['b']);
+});
+test('old preference read cannot populate new owner profile', async ({page,mock}) => {
+  mock.owner='a';
+  const hold=gate(); mock.holdRead=hold;
+  try {
+    await page.goto('/app/preferences');
+    await hold.entered;
+    await changeOwner(page,mock);
+    await expect.poll(()=>page.evaluate(async()=> (await (await fetch('/api/auth/session')).json()).user.id)).toBe('b');
+    hold.open();
+    await page.reload();
+    await expect(chip(page,'b')).toBeVisible();
+    await expect(chip(page,'a')).toHaveCount(0);
+  } finally { hold.open(); }
+});
+test('old save response cannot replace new owner exclusions', async ({page,mock}) => {
+  mock.owner='a';
+  await page.goto('/app/preferences');
+  await expect(chip(page,'a')).toBeVisible();
+  const hold=gate(); mock.holdWrite=hold;
+  try {
+    await chip(page,'a').click();
+    await hold.entered;
+    await changeOwner(page,mock);
+    await expect(page.getByText('Настройки пока недоступны. Редактирование отключено.')).toBeVisible();
+    hold.open();
+    await page.reload();
+    await expect(chip(page,'b')).toBeVisible();
+    await expect(chip(page,'a')).toHaveCount(0);
+    expect(mock.preferences.b).toEqual(['b']);
+  } finally { hold.open(); }
+});
+test('admin UI login and logout preserve guest owner', async ({page,mock}) => {
+  mock.owner='a';
+  await page.goto('/app/admin');
+  const tools=page.getByRole('navigation',{name:'Административные инструменты'});
+  await expect(page.getByLabel('Логин')).toBeVisible();
+  await expect(tools).toHaveCount(0);
+  await page.getByLabel('Логин').fill('synthetic-admin');
+  await page.getByLabel('Пароль').fill('synthetic-password');
+  await page.getByRole('button',{name:'Войти',exact:true}).click();
+  await expect(tools).toBeVisible();
+  await page.getByRole('button',{name:'Выйти',exact:true}).click();
+  await expect(tools).toHaveCount(0);
+  await expect(page.getByLabel('Логин')).toBeVisible();
+  expect(mock.admin).toBe(false);
+  expect(mock.owner).toBe('a');
+  expect(mock.preferences.a).toEqual(['a']);
+});
