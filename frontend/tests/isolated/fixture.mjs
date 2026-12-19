@@ -26,7 +26,7 @@ export const test = base.extend({
         if (!owner) return json({detail:'Unauthorized'},401);
         if (method === 'GET') {
           const data = snapshot(), hold = mock.holdRead;
-          if (hold) { mock.holdRead = null; hold.started(); await hold.release; }
+          if (hold) { mock.holdRead = null; hold.started(req); await hold.release; }
           return json(data);
         }
         if (!validCsrf('synthetic-'+owner)) return json({detail:'CSRF'},403);
@@ -36,7 +36,7 @@ export const test = base.extend({
         mock.preferences[owner] = [...new Set(body.excludedIngredientIds)];
         mock.revisions[owner]++;
         const data = snapshot(), hold = mock.holdWrite;
-        if (hold) { mock.holdWrite = null; hold.started(); await hold.release; }
+        if (hold) { mock.holdWrite = null; hold.started(req); await hold.release; }
         return json(data);
       }
       if (p === '/api/auth/admin/login' && method === 'POST') {

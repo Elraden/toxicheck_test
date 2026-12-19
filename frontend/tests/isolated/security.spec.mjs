@@ -67,12 +67,20 @@ test('old preference read cannot populate new owner profile', async ({page,mock}
   const hold=gate(); mock.holdRead=hold;
   try {
     await page.goto('/app/preferences');
-    await hold.entered;
+    const delayed = await hold.entered;
+    const settled = Promise.race([
+      page.waitForEvent('requestfinished', {predicate: request => request === delayed}),
+      page.waitForEvent('requestfailed', {predicate: request => request === delayed}),
+    ]);
     await changeOwner(page,mock);
     await expect.poll(()=>page.evaluate(async()=> (await (await fetch('/api/auth/session')).json()).user.id)).toBe('b');
     await expect.poll(()=>page.evaluate(async()=> (await import('/src/services/userSession.ts')).browserSession.value?.user?.id)).toBe('b');
-    hold.open();
     await page.evaluate(async()=> (await import('/src/services/personalExclusions.ts')).loadPersonalPreferences(true));
+    await expect(chip(page,'b')).toBeVisible();
+    await expect(chip(page,'a')).toHaveCount(0);
+    hold.open();
+    await settled;
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await expect(chip(page,'b')).toBeVisible();
     await expect(chip(page,'a')).toHaveCount(0);
   } finally { hold.open(); }
@@ -84,12 +92,20 @@ test('old save response cannot replace new owner exclusions', async ({page,mock}
   const hold=gate(); mock.holdWrite=hold;
   try {
     await chip(page,'a').click();
-    await hold.entered;
+    const delayed = await hold.entered;
+    const settled = Promise.race([
+      page.waitForEvent('requestfinished', {predicate: request => request === delayed}),
+      page.waitForEvent('requestfailed', {predicate: request => request === delayed}),
+    ]);
     await changeOwner(page,mock);
     await expect(page.getByText('Настройки пока недоступны. Редактирование отключено.')).toBeVisible();
     await expect.poll(()=>page.evaluate(async()=> (await import('/src/services/userSession.ts')).browserSession.value?.user?.id)).toBe('b');
-    hold.open();
     await page.evaluate(async()=> (await import('/src/services/personalExclusions.ts')).loadPersonalPreferences(true));
+    await expect(chip(page,'b')).toBeVisible();
+    await expect(chip(page,'a')).toHaveCount(0);
+    hold.open();
+    await settled;
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await expect(chip(page,'b')).toBeVisible();
     await expect(chip(page,'a')).toHaveCount(0);
     expect(mock.preferences.b).toEqual(['b']);
