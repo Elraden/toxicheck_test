@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { ref } from 'vue';
+import HomeSpotlight from '@/components/HomeSpotlight.vue';
+const spotlightOpen = ref(false);
 import Badge from '@/components/ui/Badge.vue';
 import {
   ScanLine,
@@ -22,13 +25,15 @@ import {
       <Badge>Free</Badge>
     </header>
 
-    <RouterLink class="home__scan-button" :to="{ name: 'scan' }">
+    <button type="button" class="home__tour" @click="spotlightOpen = true">Обзор интерфейса</button>
+    <HomeSpotlight v-if="spotlightOpen" @close="spotlightOpen = false" />
+    <RouterLink data-tour="scan" class="home__scan-button" :to="{ name: 'scan' }">
       <ScanLine :size="28" aria-hidden="true" />
 
       <span>Сканировать продукт</span>
     </RouterLink>
 
-    <section class="home__methods">
+    <section data-tour="methods" class="home__methods">
 
       <h2 class="home__section-title">
         Способ проверки
@@ -91,7 +96,7 @@ import {
         <ChevronRight class="scan-method__arrow" :size="20" aria-hidden="true" />
       </RouterLink>
     </section>
-    <section class="home__methods" aria-labelledby="home-tools">
+    <section data-tour="tools" class="home__methods" aria-labelledby="home-tools">
       <h2 id="home-tools" class="home__section-title">Каталог и настройки</h2>
       <RouterLink class="scan-method" :to="{ name: 'knowledge' }">
         <span class="scan-method__icon"><BookOpen :size="24" aria-hidden="true" /></span>
@@ -116,6 +121,8 @@ import {
 </template>
 
 <style scoped>
+.home__tour { min-height: 48px; margin-bottom: 12px; color: var(--tc-brand); background: var(--tc-card); border: 1px solid var(--tc-subtle-border); border-radius: var(--tc-radius-button); padding: 8px 16px; font: inherit; }
+.home__tour:focus-visible { outline: 2px solid var(--tc-focus); }
 .home {
   min-height: 100%;
   box-sizing: border-box;
