@@ -5,7 +5,7 @@ const sessionFor = (id, admin = false) => ({user: id ? {id, role:'user', account
 const allowed = p => ['/','/favicon.ico','/@vite/client','/@vite/env','/app/home','/app/history','/app/knowledge','/app/preferences','/app/scan','/app/admin'].includes(p) || /^\/app\/knowledge\/[ab]$/.test(p) || /^\/(src|node_modules\/\.vite\/deps)\/[\w./@-]+$/.test(p);
 export const test = base.extend({
   mock: async ({}, use) => {
-    await use({owner:null, preferences:{a:['a'],b:['b']}, revisions:{a:1,b:1}, admin:false, holdRead:null, holdWrite:null});
+    await use({owner:null, preferences:{a:['a'],b:['b']}, revisions:{a:1,b:1}, admin:false, holdRead:null, holdWrite:null, handlers:new Map()});
   },
   context: async ({context, mock}, use) => {
     const unexpected = [];
@@ -13,6 +13,8 @@ export const test = base.extend({
       const req = route.request(), url = new URL(req.url()), p = url.pathname, method = req.method();
       const json = (body, status=200) => route.fulfill({status,json:body});
       if (url.origin !== origin) { unexpected.push('external request'); return route.abort(); }
+      const handler = mock.handlers.get(method+' '+p);
+      if (handler && p.startsWith('/api/')) return handler(req,json);
       if (p === '/api/auth/session' && method === 'GET') return json(sessionFor(mock.owner, mock.admin));
       if (p === '/api/auth/guest' && method === 'POST' && req.headers()['x-toxicheck-request'] === '1') {
         mock.owner ??= 'a'; return json(sessionFor(mock.owner, mock.admin));
