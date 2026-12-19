@@ -12,7 +12,7 @@ const scanIngredientStack: string[] = [];
 export function scanBackDestination(): RouteLocationRaw | undefined {
   if (!scanIngredientActive.value) return undefined;
   const id = scanIngredientStack[scanIngredientStack.length - 2];
-  return id ? { name: 'ingredient', params: { id }, query: { section: 'scan' } } : scanResultRoot;
+  return id ? { name: 'ingredient', params: { id }, query: { section: 'scan' } } : (scanResultRoot ?? { name: 'scan' });
 }
 const catalogStack: string[] = [];
 export function catalogBackDestination(): RouteLocationRaw | undefined {
@@ -52,10 +52,11 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
   // Only reproducible barcode results may be restored; OCR images and manual text
   // are transient scanner state and must never be copied into navigation history.
   if (to.name === 'scan') { scanDestination.value = { name: 'scan' }; scanResultRoot = undefined; scanIngredientStack.length = 0; }
-  if (to.name === 'scan-result') { scanResultRoot = { name: 'scan-result', params: { ...to.params } }; scanIngredientStack.length = 0; }
+  if (to.name === 'scan-result') { scanResultRoot = undefined; scanDestination.value = { name: 'scan' }; scanIngredientStack.length = 0; }
   if (to.name !== 'ingredient') scanIngredientActive.value = false;
   if (to.name === 'scan-result' && typeof to.params.barcode === 'string' && /^(?:[0-9]{8}|[0-9]{12,14})$/.test(to.params.barcode)) {
-    scanDestination.value = { name: 'scan-result', params: { barcode: to.params.barcode } };
+    scanResultRoot = { name: 'scan-result', params: { barcode: to.params.barcode } };
+    scanDestination.value = scanResultRoot;
   }
   if (to.name === 'knowledge') {
     catalogOrigin = true;
@@ -77,7 +78,8 @@ export function rememberNavigation(to: RouteLocationNormalized, from: RouteLocat
       const existing = scanIngredientStack.lastIndexOf(id);
       if (existing >= 0) scanIngredientStack.splice(existing + 1);
       else { scanIngredientStack.push(id); if (scanIngredientStack.length > 32) scanIngredientStack.shift(); }
-      scanDestination.value = { name: 'ingredient', params: { id }, query: { section: 'scan' } };
+      if (scanResultRoot) scanDestination.value = { name: 'ingredient', params: { id }, query: { section: 'scan' } };
+      else scanDestination.value = { name: 'scan' };
       return;
     }
     scanIngredientActive.value = false;
