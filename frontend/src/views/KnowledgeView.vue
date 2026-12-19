@@ -6,7 +6,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { ArrowLeft, BookOpen, ChevronRight, Search, X } from 'lucide-vue-next';
 import IngredientSafetyBadge from '@/components/IngredientSafetyBadge.vue';
-import { personalExclusions, preferencesLoaded, loadPersonalPreferences } from '@/services/personalExclusions';
+import { personalExclusions, preferencesLoaded, preferencesSaving, preferencesError, loadPersonalPreferences } from '@/services/personalExclusions';
 import { useLazyIngredients } from '@/composables/useLazyIngredients';
 
 const route = useRoute();
@@ -123,7 +123,7 @@ onBeforeUnmount(() => { active = false; cancelRestore(); clearTimeout(timer); wi
                 <h2>{{ item.name }}</h2>
                 <p v-if="item.category" class="catalog-category">{{ item.category }}</p>
                 <IngredientSafetyBadge :severity="item.severity" />
-                <span v-if="preferencesLoaded && personalExclusions.includes(item.id)" class="catalog-personal"><span aria-hidden="true">⊘ </span>Личное исключение</span>
+                <span v-if="preferencesLoaded && personalExclusions.includes(item.id)" class="catalog-personal"><span aria-hidden="true">⊘ </span>{{ preferencesSaving ? 'Личное исключение (сохранение)' : preferencesError ? 'Личное исключение (последние подтверждённые данные)' : 'Личное исключение' }}</span>
               </div>
               <ChevronRight aria-hidden="true" />
             </RouterLink>

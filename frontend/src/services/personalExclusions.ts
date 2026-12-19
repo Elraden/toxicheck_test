@@ -13,6 +13,7 @@ export const preferencesLoaded = ref(false);
 export const preferencesSaving = ref(false);
 export const preferencesError = ref('');
 export const preferencesNotice = ref('');
+let confirmedIds: string[] = [];
 let revision = 0;
 let owner = '';
 let generation = 0;
@@ -26,6 +27,7 @@ watch(() => browserSession.value?.user?.id ?? '', id => {
   controller = new AbortController();
   owner = id;
   revision = 0;
+  confirmedIds = [];
   loading = writing = undefined;
   dirty = false;
   personalExclusions.value = [];
@@ -62,7 +64,8 @@ export async function loadPersonalPreferences(force = false): Promise<void> {
     }
     if ((await refreshSession()).user?.id !== id || !active(g, id)) return;
     revision = data.revision;
-    personalExclusions.value = data.excludedIngredientIds;
+    confirmedIds = [...data.excludedIngredientIds];
+    personalExclusions.value = [...confirmedIds];
     cache(id, data.excludedIngredientIds);
     dirty = false;
     preferencesLoaded.value = true;
@@ -107,10 +110,14 @@ export function savePersonalPreferences(): Promise<void> {
         if (!active(g, id)) return;
         if ((await refreshSession()).user?.id !== id || !active(g, id)) return;
         revision = result.revision;
+        confirmedIds = [...result.excludedIngredientIds];
+        cache(id, confirmedIds);
+        if (!dirty) personalExclusions.value = [...confirmedIds];
       }
     } catch (error) {
       if (!active(g, id)) return;
-      dirty = true;
+      dirty = false;
+      personalExclusions.value = [...confirmedIds];
       preferencesError.value = error instanceof Error ? error.message : 'Не удалось сохранить исключения';
     } finally { if (active(g, id)) preferencesSaving.value = false; }
   })();
@@ -122,7 +129,6 @@ export function savePersonalPreferences(): Promise<void> {
 export function setPersonalExclusions(ids: string[]) {
   if (!preferencesLoaded.value || !owner || !active(generation, owner)) return;
   personalExclusions.value = [...new Set(ids)];
-  cache(owner, personalExclusions.value);
   dirty = true;
   void savePersonalPreferences();
 }
