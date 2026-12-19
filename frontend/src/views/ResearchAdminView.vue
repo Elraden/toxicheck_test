@@ -12,6 +12,7 @@ import ResearchAnswers from '@/components/ResearchAnswers.vue';
 const router = useRouter();
 const authorized = ref(false), busy = ref(false), error = ref(''), message = ref('');
 const studies = ref<Study[]>([]), rows = ref<RunSummary[]>([]), total = ref(0), offset = ref(0);
+const excludedCount = ref(0);
 const navigationIds = ref<string[]>([]), appliedFilter = ref('');
 const navigationIndex = computed(() => navigationIds.value.indexOf(detail.value?.id ?? ''));
 const studyId = ref(''), participantId = ref(''), caseId = ref(''), stage = ref(''), validationStatus = ref(''), since = ref(''), until = ref(''), errorsOnly = ref(false);
@@ -79,7 +80,7 @@ async function task(fn: () => Promise<void>) {
 function fetchRows(query: string, start: number, limit: number) {
   const params = new URLSearchParams(query);
   params.set('offset', String(start)); params.set('limit', String(limit));
-  return request<{ items: RunSummary[]; total: number }>(`/admin/research/runs?${params}`);
+  return request<{ items: RunSummary[]; total: number; excluded?: number }>(`/admin/research/runs?${params}`);
 }
 async function loadRows(reset = true) {
   const query = reset ? filterQuery.value.toString() : appliedFilter.value;
@@ -90,7 +91,7 @@ async function loadRows(reset = true) {
     page = await fetchRows(query, start, 30);
   }
   appliedFilter.value = query; offset.value = start;
-  rows.value = page.items; total.value = page.total;
+  rows.value = page.items; total.value = page.total; excludedCount.value = page.excluded ?? 0;
 }
 // Freeze the filtered order before reviewing so saving a run cannot shift or skip its neighbours.
 async function snapshotNavigation(id: string) {
@@ -185,6 +186,19 @@ async function saveFullCodes() {
     detail.value = data; review.value = { ...data.validation!, verified_label_text, comment }; reveal.value = false;
     resetFullCodes(data.validation);
     message.value = 'Дополнительный список E-кодов сохранён.';
+  });
+}
+async function toggleExportExclusion(row: RunSummary) {
+  if (busy.value) return;
+  const excluded = !row.export_excluded;
+  const reason = excluded ? window.prompt('Причина исключения из выгрузки (необязательно):', '') : '';
+  if (reason === null) return;
+  await task(async () => {
+    const state = await researchWrite<{ export_excluded: boolean; export_exclusion_reason: string }>(
+      `/runs/${row.id}/export-exclusion`, { excluded, reason }, true, 'PUT');
+    Object.assign(row, state);
+    excludedCount.value += state.export_excluded ? 1 : -1;
+    message.value = state.export_excluded ? 'Проверка исключена из выгрузки. Данные сохранены.' : 'Проверка возвращена в выгрузку.';
   });
 }
 async function exportData() {
@@ -292,10 +306,13 @@ onMounted(initialize);
           <div class="research-grid"><label>Исследование<select v-model="studyId"><option value="">Все</option><option v-for="item in studies" :key="item.id" :value="item.id">{{ item.title }}</option></select></label><label>Этап<select v-model="stage"><option value="">Все</option><option v-for="(name,key) in stageNames" :key="key" :value="key">{{ name }}</option></select></label><label>Проверка эталона<select v-model="validationStatus"><option value="">Все</option><option v-for="(name,key) in validationNames" :key="key" :value="key">{{ name }}</option></select></label><label>Номер или ID участника<input v-model="participantId" placeholder="Все участники"></label><label>case_id<input v-model="caseId" placeholder="Все этикетки"></label><label>С даты<input v-model="since" type="date"></label><label>По дату<input v-model="until" type="date"></label></div>
           <label class="research-check"><input v-model="errorsOnly" type="checkbox">Только с итоговыми ошибками или прерываниями</label><button :disabled="busy">Применить фильтры</button>
         </form>
-        <p>Найдено проверок: {{ total }}</p>
-        <button v-for="row in rows" :key="row.id" class="research-card research-choice" style="width:100%" :disabled="busy" @click="openRun(row.id)"><strong>{{ row.case_title }}</strong><span>{{ row.study_title }} · {{ stageNames[row.stage] }} · {{ validationNames[row.validation_status || 'unreviewed'] }}{{ row.legacy_validation ? ' · исторический эталон; нужна перепроверка' : '' }}</span><small>Участник P-{{ String(row.participant_number).padStart(6,"0") }} · {{ new Date(row.created_at).toLocaleString('ru') }} · Фото: {{ row.photo_count }}</small></button>
+        <p>Найдено проверок: {{ total }}<span v-if="excludedCount"> · Исключено из выгрузки: {{ excludedCount }}</span></p>
+        <div v-for="row in rows" :key="row.id" class="research-card">
+          <button class="research-choice" style="width:100%" :disabled="busy" @click="openRun(row.id)"><strong>{{ row.case_title }}</strong><span>{{ row.study_title }} · {{ stageNames[row.stage] }} · {{ validationNames[row.validation_status || 'unreviewed'] }}{{ row.legacy_validation ? ' · исторический эталон; нужна перепроверка' : '' }}</span><small>Участник P-{{ String(row.participant_number).padStart(6,"0") }} · {{ new Date(row.created_at).toLocaleString('ru') }} · Фото: {{ row.photo_count }}</small><small v-if="row.export_excluded">Исключено из выгрузки{{ row.export_exclusion_reason ? `: ${row.export_exclusion_reason}` : '' }}</small></button>
+          <div class="research-actions"><button type="button" :disabled="busy" @click="toggleExportExclusion(row)">{{ row.export_excluded ? 'Вернуть в выгрузку' : 'Исключить из выгрузки' }}</button></div>
+        </div>
         <div class="research-actions"><button :disabled="busy || offset === 0" @click="offset -= 30; task(() => loadRows(false))">Предыдущие</button><span>{{ total ? offset + 1 : 0 }}–{{ Math.min(offset + 30, total) }} из {{ total }}</span><button :disabled="busy || offset + 30 >= total" @click="offset += 30; task(() => loadRows(false))">Следующие</button></div>
-        <section class="research-card"><h2>Выгрузка по выбранным фильтрам</h2><p>ZIP: CSV, Excel, полные данные JSON и список фотографий. Итоговые метрики рассчитываются после выгрузки.</p><label class="research-check"><input v-model="includePhotos" type="checkbox">Включить исходные фотографии</label><button class="research-primary" :disabled="busy" @click="exportData">Скачать архив</button></section>
+        <section class="research-card"><h2>Выгрузка по выбранным фильтрам</h2><p>ZIP: CSV, Excel, полные данные JSON и список фотографий. Итоговые метрики рассчитываются после выгрузки. Исключённые проверки не входят в архив.</p><label class="research-check"><input v-model="includePhotos" type="checkbox">Включить исходные фотографии</label><button class="research-primary" :disabled="busy" @click="exportData">Скачать архив</button></section>
       </template>
     </template>
   </section>
