@@ -100,13 +100,16 @@ let resumeCameraOnReturn = false;
 const activePointers = new Map<number, { x: number; y: number }>();
 let pinchStartDistance = 0;
 let pinchStartZoom = 1;
+let pinchRequestedZoom = 1;
 function pointerDown(event: PointerEvent): void {
   if (!canZoom.value || status.value !== 'scanning') return;
+  (event.currentTarget as HTMLVideoElement).setPointerCapture(event.pointerId);
   activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   if (activePointers.size === 2) {
     const points = [...activePointers.values()];
     pinchStartDistance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
     pinchStartZoom = zoom.value;
+    pinchRequestedZoom = zoom.value;
   }
 }
 function pointerMove(event: PointerEvent): void {
@@ -114,10 +117,12 @@ function pointerMove(event: PointerEvent): void {
   activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   const points = [...activePointers.values()];
   const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
-  void setZoom(pinchStartZoom * distance / pinchStartDistance);
+  pinchRequestedZoom = pinchStartZoom * distance / pinchStartDistance;
 }
 function pointerUp(event: PointerEvent): void {
+  const wasPinching = activePointers.size === 2 && pinchStartDistance > 0;
   activePointers.delete(event.pointerId);
+  if (wasPinching) void setZoom(pinchRequestedZoom);
   if (activePointers.size < 2) pinchStartDistance = 0;
 }
 function stopForPageLifecycle(): void {
