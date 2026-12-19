@@ -120,6 +120,7 @@ export const router = createRouter({
 ],
   history: createWebHistory(),
   scrollBehavior(_to, _from, savedPosition) {
+    if (_to.fullPath === _from.fullPath) return false;
     if (savedPosition && _to.name === 'knowledge') discardCatalogScroll();
     return savedPosition || { top: 0 };
   }
@@ -143,7 +144,7 @@ router.beforeEach(to => {
 router.afterEach((to, from, failure) => {
   if (failure) return;
   history.replaceState({ ...history.state, tcSessionGeneration: sessionGeneration }, '', location.href);
-  rememberNavigation(to, from);
+  if (to.fullPath !== from.fullPath) rememberNavigation(to, from);
 });
 watch([() => browserSession.value?.user?.id, () => browserSession.value?.admin?.id], (ids, previous) => {
   if (!previous.some(Boolean) || ids.every((id, index) => id === previous[index])) return;

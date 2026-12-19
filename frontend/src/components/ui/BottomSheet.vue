@@ -7,8 +7,15 @@ const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement | null>(null);
 let opener: HTMLElement | null = null;
 let marker = '';
+let disposed = false;
+let opening: Promise<unknown> | undefined;
+let closing = false;
 function onBack() { if (marker && history.state?.tcSheet !== marker) emit('close'); }
-function closeSheet() {
+async function closeSheet() {
+  if (closing) return;
+  closing = true;
+  await opening;
+  if (disposed) return;
   if (marker && history.state?.tcSheet === marker) router.back();
   else emit('close');
 }
@@ -16,10 +23,11 @@ onMounted(() => {
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   dialog.value?.showModal();
   marker = crypto.randomUUID();
-  void router.push({ path: router.currentRoute.value.path, query: router.currentRoute.value.query, hash: router.currentRoute.value.hash, force: true, state: { tcSheet: marker } });
+  opening = router.push({ path: router.currentRoute.value.path, query: router.currentRoute.value.query, hash: router.currentRoute.value.hash, force: true, state: { tcSheet: marker } }).catch(() => undefined);
   window.addEventListener('popstate', onBack);
 });
 onBeforeUnmount(() => {
+  disposed = true;
   window.removeEventListener('popstate', onBack);
   if (marker && history.state?.tcSheet === marker) {
     const state = { ...history.state };
