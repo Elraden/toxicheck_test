@@ -688,7 +688,7 @@ onBeforeUnmount(() => {
           @corrected="acceptCorrections" />
         <p v-if="correctionsSaved" class="correction-saved" role="status">Исправления сохранены: {{ correctionsSaved }}</p>
         <aside v-if="analysis && !isProductMissing && !analysisLoading && !analysisError" class="scan-coverage">
-          Оценка состава учитывает нормативные требования и ваши персональные ограничения. Наличие разрешённой пищевой добавки само по себе не свидетельствует о её вредности. Информация носит справочный характер
+          Оценка состава проводится с учётом нормативных требований и ваших персональных ограничений. Результаты анализа носят информационно-справочный характер и не заменяют консультацию специалиста.
         </aside>
       </template>
     </main>
