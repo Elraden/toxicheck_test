@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Search, ShieldAlert, X } from 'lucide-vue-next';
+import { ChevronDown, Search, ShieldAlert, X } from 'lucide-vue-next';
 import ExclusionIngredientCard from '@/components/ExclusionIngredientCard.vue';
 import { useLazyIngredients } from '@/composables/useLazyIngredients';
-import { getSelectedPreferenceIngredients, type IngredientSummary } from '@/services/backendApi';
+import type { PreferenceIngredient } from '@/services/backendApi';
+import { request } from '@/services/http';
+import { preferenceCategories } from '@/config/preferenceCategories';
 import { loadPersonalPreferences, personalExclusions, preferencesLoaded, preferencesError, preferencesNotice,
   preferencesSaving, savePersonalPreferences, setPersonalExclusions } from '@/services/personalExclusions';
 import { browserSession } from '@/services/userSession';
 
 const selectedIds = personalExclusions;
-const selectedNames = ref<Record<string, { name: string; code: string | null }>>({});
+type Item = Pick<PreferenceIngredient, 'id' | 'name' | 'code'>;
+const selectedNames = ref<Record<string, Item>>({});
+const expanded = ref(new Set<string>());
+const plural = new Intl.PluralRules('ru');
+const units: Record<string, string> = { one: 'добавка', few: 'добавки' };
 const searchQuery = ref('');
 const kind = ref('all');
 const status = ref('all');
@@ -22,6 +28,41 @@ const selectedIngredients = computed(() => selectedIds.value.map(id => ({ id,
   ...(selectedNames.value[id] || { name: selectedLoading.value ? 'Загружаем название...' : 'Ингредиент недоступен', code: null })
 })));
 
+const groups = computed(() => {
+  const byCode = new Map(Object.values(selectedNames.value).map(item => [item.code, item]));
+  return preferenceCategories.map(({ name, codes }) => {
+    const members = codes.map(code => byCode.get(code)).filter((item): item is Item => !!item);
+    const count = members.filter(item => selectedIdSet.value.has(item.id)).length;
+    return { name, members, count, full: count > 0 && count === members.length };
+  }).filter(group => group.members.length);
+});
+
+// Preserve independent selections when removing a group during editing.
+const manual = new Set<string>();
+const activeGroups = new Set<string>();
+function toggleGroup(group: typeof groups.value[number]) {
+  const ids = new Set(selectedIds.value);
+  if (group.full) {
+    activeGroups.delete(group.name);
+    const shared = new Set(groups.value.filter(g => activeGroups.has(g.name))
+      .flatMap(g => g.members.map(item => item.id)));
+    for (const { id } of group.members) {
+      if (!manual.has(id) && !shared.has(id)) ids.delete(id);
+    }
+    // A group completed entirely by individual clicks can still be cleared.
+    if (group.members.every(item => ids.has(item.id))) {
+      for (const { id } of group.members) {
+        manual.delete(id);
+        ids.delete(id);
+      }
+    }
+  } else {
+    activeGroups.add(group.name);
+    group.members.forEach(item => ids.add(item.id));
+  }
+  setPersonalExclusions([...ids]);
+}
+
 async function loadSelected() {
   selectionController?.abort();
   const current = new AbortController();
@@ -30,22 +71,37 @@ async function loadSelected() {
   selectedLoading.value = true;
   try {
     await loadPersonalPreferences();
-    const selected = await getSelectedPreferenceIngredients(selectedIds.value, current.signal);
+    const catalog = await request<PreferenceIngredient[]>('/preferences/catalog', { signal: current.signal });
     if (current.signal.aborted) return;
-    selected.forEach(item => { selectedNames.value[item.id] = item; });
+    selectedNames.value = Object.fromEntries(catalog.map(item => [item.id, item]));
+    activeGroups.clear();
+    manual.clear();
+    // The stored profile contains IDs only. Infer complete groups on load.
+    for (const group of groups.value) {
+      if (!group.full) continue;
+      activeGroups.add(group.name);
+    }
   } catch {
-    if (!current.signal.aborted) selectedError.value = 'Не удалось загрузить названия ваших исключений';
+    if (!current.signal.aborted) selectedError.value = 'Не удалось загрузить категории и названия исключений';
   } finally { if (!current.signal.aborted) selectedLoading.value = false; }
 }
-function toggleIngredient(item: IngredientSummary) {
+function toggleIngredient(item: Item, fromSearch = false) {
   selectedNames.value[item.id] = item;
   if (selectedIdSet.value.has(item.id)) removeIngredient(item.id);
-  else setPersonalExclusions([...selectedIds.value, item.id]);
+  else {
+    if (fromSearch) manual.add(item.id);
+    setPersonalExclusions([...selectedIds.value, item.id]);
+  }
 }
 function removeIngredient(id: string) {
+  manual.delete(id);
   setPersonalExclusions(selectedIds.value.filter(value => value !== id));
 }
-function clearSelected() { setPersonalExclusions([]); }
+function clearSelected() {
+  manual.clear();
+  activeGroups.clear();
+  setPersonalExclusions([]);
+}
 async function reloadPreferences() {
   try { await loadPersonalPreferences(true); await loadSelected(); } catch { /* The profile error is displayed below. */ }
 }
@@ -81,11 +137,36 @@ onBeforeUnmount(() => selectionController?.abort());
       <span class="muted">Гостевой профиль</span>
       <RouterLink :to="{ name: 'admin' }">{{ browserSession?.admin ? 'Админ-режим' : 'Вход администратора' }}</RouterLink>
     </div>
+    <section v-if="groups.length" class="categories" aria-labelledby="categories-title">
+      <h2 id="categories-title">Категории добавок</h2>
+      <div v-for="group in groups" :key="group.name" class="category">
+        <div class="category-row">
+          <label>
+            <input type="checkbox" :checked="group.full" :indeterminate="group.count > 0 && !group.full"
+              :disabled="!preferencesLoaded" @change="toggleGroup(group)" />
+            <span>{{ group.name }} <span class="muted">· {{ group.members.length }}
+              {{ units[plural.select(group.members.length)] || 'добавок' }}</span></span>
+          </label>
+          <button type="button" class="text-button" :aria-label="`Состав: ${group.name}`"
+            :aria-expanded="expanded.has(group.name)"
+            @click="expanded.has(group.name) ? expanded.delete(group.name) : expanded.add(group.name)">
+            <ChevronDown :size="18" aria-hidden="true" />
+          </button>
+        </div>
+        <div v-if="expanded.has(group.name)" class="members">
+          <label v-for="item in group.members" :key="item.id">
+            <input type="checkbox" :checked="selectedIdSet.has(item.id)" :disabled="!preferencesLoaded"
+              @change="toggleIngredient(item)" />
+            <span>{{ item.code }} · {{ item.name }}</span>
+          </label>
+        </div>
+      </div>
+    </section>
     <label class="preferences-search"><Search :size="20" aria-hidden="true" /><input v-model="searchQuery" type="search" maxlength="200" aria-label="Найти ингредиент или E-код" placeholder="Найти ингредиент или E-код"></label>
     <section class="ingredients-section" aria-labelledby="ingredients-title">
       <header class="ingredients-section__header"><h2 id="ingredients-title">Ингредиенты</h2><span v-if="total !== null" class="muted">{{ total }}</span></header>
       <div class="ingredients-list">
-        <ExclusionIngredientCard v-for="item in items" :key="item.id" :ingredient="item" :selected="selectedIdSet.has(item.id)" :disabled="!preferencesLoaded" @toggle="toggleIngredient(item)" />
+        <ExclusionIngredientCard v-for="item in items" :key="item.id" :ingredient="item" :selected="selectedIdSet.has(item.id)" :disabled="!preferencesLoaded" @toggle="toggleIngredient(item, true)" />
       </div>
       <p v-if="!loading && !error && total === 0" class="list-state">Ингредиенты не найдены</p>
       <div ref="sentinel" class="list-state">
@@ -125,4 +206,14 @@ button:focus-visible { outline: 2px solid #218060; outline-offset: 3px; }
 .profile-session a { color: #196e54; font-size: 13px; }
 button:disabled { opacity: .5; cursor: default; }
 @media (max-width: 360px) { .preferences { padding: 20px 16px; } }
+.categories { margin: 20px 0; }
+.category { border-bottom: 1px solid #dfe6e3; }
+.category-row, .category label { display: flex; align-items: center; gap: 10px; }
+.category label { flex: 1; cursor: pointer; min-height: 44px; padding: 6px 0; font-size: 14px; overflow-wrap: anywhere; }
+.category input { flex: none; width: 18px; height: 18px; accent-color: #196e54; }
+.category button { display: grid; place-items: center; width: 44px; height: 44px; }
+.category button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.members { padding-left: 24px; }
+.members label { font-size: 13px; }
+.selected-panel__chips { max-height: 30dvh; overflow-y: auto; }
 </style>
