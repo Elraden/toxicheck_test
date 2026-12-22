@@ -181,6 +181,7 @@ test('video rotation preserves stream, timer and in-flight request limits',async
  const stream=await page.locator('video').evaluate(v=>({id:v.srcObject.id,track:v.srcObject.getVideoTracks()[0].id}));
  await page.getByRole('button',{name:/Повернуть кадр/}).click();
  await page.getByLabel('Ориентация области камеры',{exact:false}).selectOption('landscape');
+ await expect.poll(()=>page.locator('video').evaluate(v=>v.getBoundingClientRect().width>v.getBoundingClientRect().height)).toBe(true);
  await expect.poll(()=>state.images.length,{timeout:15000}).toBe(1);
  await page.getByRole('button',{name:/Повернуть кадр/}).click();
  await page.waitForTimeout(2000);
@@ -191,7 +192,7 @@ test('video rotation preserves stream, timer and in-flight request limits',async
  await expect.poll(()=>state.finish?.outcome).toBe('cancelled');
  expect(state.events.filter(e=>e.event_name==='run_started')).toHaveLength(1);
  expect(state.events.some(e=>e.event_name==='orientation_selected')).toBe(true);
- expect(state.events.filter(e=>e.event_name==='frame_rotation_changed').map(e=>e.details.angle)).toEqual([90,180]);
+ expect(state.events.filter(e=>e.event_name==='frame_rotation_changed').map(e=>e.details.angle)).toEqual([90,90]); // explicit landscape reset the previous turn
 });
 test('tabs, mobile widths, exclusion confirmation, filters and restoration',async({page},testInfo)=>{
  const state=await fixture(page);
@@ -256,4 +257,60 @@ test('missing server run preserves pending events until backup and explicit disc
  expect(await page.evaluate(key=>sessionStorage.getItem(key),key)).toBeNull();
  await page.getByRole('tab',{name:'Камера',exact:true}).click();
  await expect(page.getByRole('button',{name:'Начать эксперимент'})).toBeEnabled();
+});
+
+test('camera fits narrow and landscape phones, crops OCR and freezes the shot',async({page},info)=>{
+ const state=await fixture(page);
+ await configure(page,'photo_adaptive');
+ await page.getByRole('button',{name:'Начать эксперимент'}).click();
+ const panel=page.locator('.camera-frame');
+ const shoot=panel.getByRole('button',{name:'Сфотографировать состав'});
+ await expect(shoot).toBeEnabled();
+ await panel.getByRole('button',{name:/Обрезать OCR/}).click();
+ for(const [width,height] of [[320,568],[844,390],[568,320]]){
+   await page.setViewportSize({width,height});
+   for(const el of [shoot,panel.locator('video'),panel.getByRole('button',{name:/Повернуть кадр/})]){
+     await expect(el).toBeInViewport({ratio:0.99});
+   }
+   await expect.poll(()=>panel.locator('video').evaluate(v=>Math.abs(v.clientWidth/v.clientHeight-v.videoWidth/v.videoHeight))).toBeLessThan(.025);
+   await page.screenshot({path:info.outputPath('camera-'+width+'.png')});
+ }
+ const ratio=await panel.locator('video').evaluate(v=>v.videoWidth/v.videoHeight);
+ await shoot.click();
+ const preview=panel.locator('img');
+ await expect.poll(()=>preview.evaluate(img=>img.naturalWidth/img.naturalHeight)).toBeCloseTo(ratio*2,1);
+ const src=await preview.getAttribute('src');
+ await page.setViewportSize({width:390,height:844});
+ const confirm=panel.getByRole('button',{name:'Подтвердить фото'});
+ await expect(confirm).toBeInViewport({ratio:1});
+ await confirm.click();
+ await expect.poll(()=>state.images.length).toBe(1);
+ expect(state.images[0]).toBe(src);
+});
+
+test('preflight selects main camera, manual choice survives, tracks stop',async({page})=>{
+ await page.addInitScript(()=>{
+   window.tracks=[];
+   const devices=navigator.mediaDevices;
+   const real=devices.getUserMedia.bind(devices);
+   devices.enumerateDevices=async()=>['Back Ultra Wide Camera','Back Camera'].map((label,i)=>({kind:'videoinput',label,deviceId:String(i)}));
+   devices.getUserMedia=async constraints=>{
+     const stream=await real({video:true});
+     window.tracks.push({track:stream.getVideoTracks()[0],id:constraints.video.deviceId.exact});
+     return stream;
+   };
+ });
+ const state=await fixture(page);
+ await configure(page,'photo_adaptive');
+ await page.getByRole('button',{name:'Проверить камеру'}).click();
+ const selector=page.getByLabel('Выбрать объектив');
+ await expect(selector).toBeEnabled();
+ await selector.selectOption('0');
+ await expect(selector).toBeEnabled();
+ await page.getByRole('button',{name:'Готово'}).click();
+ expect(state.runs).toHaveLength(0);
+ await page.getByRole('button',{name:'Начать эксперимент'}).click();
+ await expect(page.getByRole('button',{name:'Сфотографировать состав'})).toBeEnabled();
+ await page.getByRole('button',{name:'Остановить запуск'}).click();
+ expect(await page.evaluate(()=>window.tracks.map(({id,track})=>[id,track.readyState]))).toEqual([['1','ended'],['0','ended'],['0','ended']]);
 });
