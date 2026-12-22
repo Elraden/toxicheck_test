@@ -2,7 +2,7 @@ from uuid import uuid4
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
-OCR_VERSION = "embedded-ml-20261110"
+OCR_VERSION = "embedded-ml-20261222"
 
 class HazardFlag(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
