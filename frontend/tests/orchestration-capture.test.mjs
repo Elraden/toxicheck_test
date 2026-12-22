@@ -33,8 +33,10 @@ test('live preview and OCR share the same orientation for portrait and landscape
   assert.equal(previewRotation(1080,1920,'landscape',0),90);
   assert.equal(previewRotation(1920,1080,'landscape',0),0);
   assert.equal(previewRotation(1920,1080,'portrait',0),90);
-  assert.equal(previewRotation(1080,1920,'landscape',90),180);
-  assert.equal(previewRotation(1920,1080,'portrait',270),0);
+  assert.equal(previewRotation(1080,1920,'landscape',90),90);
+  assert.equal(previewRotation(1920,1080,'portrait',270),270);
+  assert.equal(previewRotation(1920,1080,'landscape',270),0);
+  assert.equal(previewRotation(1080,1920,'landscape',270),270);
   const a=rotatedSize(1080,1920,previewRotation(1080,1920,'landscape',0));
   assert.deepEqual(a,{width:1920,height:1080});
 });

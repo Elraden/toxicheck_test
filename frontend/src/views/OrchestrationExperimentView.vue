@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser';
-import { BarcodeFormat, DecodeHintType } from '@zxing/library';
+import { scanBarcode } from '@/research/orchestration/barcode';
 import { RotateCw, X, ScanLine, Camera, Check, RefreshCw, SwitchCamera } from 'lucide-vue-next';
 import { openCamera, tune } from '@/research/orchestration/camera';
 import { refreshSession } from '@/services/userSession';
@@ -59,12 +58,11 @@ watch([active,checking],async()=>{
 });
 const tabs=[{id:'settings',label:'Настройки'},{id:'camera',label:'Камера'},{id:'history',label:'История'}] as const;
 const tab=ref<'settings'|'camera'|'history'>('settings');
-const orientation=ref<'auto'|'portrait'|'landscape'>('auto'),deviceLandscape=ref(false),angle=ref(0);
-const cameraLayout=computed(()=>orientation.value==='auto'?(deviceLandscape.value?'landscape':'portrait'):orientation.value);
+const deviceLandscape=ref(false),screenAngle=ref(0);
+const cameraLayout=computed(()=>deviceLandscape.value?'landscape':'portrait');
 const cameraSize=ref({width:1080,height:1920});
-// Browsers normally deliver upright video. Never rotate merely because the viewport changed.
-const effectiveRotation=computed(()=>preview.value?photoAngle.value:orientation.value==='auto'?angle.value:
-  previewRotation(cameraSize.value.width,cameraSize.value.height,cameraLayout.value,angle.value));
+const effectiveRotation=computed(()=>preview.value?photoAngle.value:
+  previewRotation(cameraSize.value.width,cameraSize.value.height,cameraLayout.value,screenAngle.value));
 const previewDimensions=computed(()=>rotatedSize(cameraSize.value.width,cameraSize.value.height,effectiveRotation.value));
 const frameStyle=computed(()=>({'--ratio':String(previewDimensions.value.width/previewDimensions.value.height)}));
 const videoStyle=computed(()=>({
@@ -81,28 +79,20 @@ function syncCameraSize(){
     cameraSize.value={width:video.value.videoWidth,height:video.value.videoHeight};
   }
 }
-function updatePhotoRotation(){
-  if(preview.value&&originalPhoto)preview.value=photoImage(originalPhoto,photoAngle.value);
-}
-function orientationChanged(source='selection'){
-  if(source==='selection')angle.value=0;
-  resetFrames(frameState);resetPool();
-  if(active.value)engine?.event('orientation_selected',{orientation:orientation.value,layout:cameraLayout.value,angle:angle.value,effective_angle:effectiveRotation.value,source});
-}
 function deviceRotated(){
-  const next=window.matchMedia('(orientation: landscape)').matches;
-  if(next===deviceLandscape.value)return;
-  deviceLandscape.value=next;orientationChanged('device');
+  const landscape=window.matchMedia('(orientation: landscape)').matches;
+  const direction=quarterTurn(window.screen.orientation?.angle ?? window.orientation ?? 0);
+  if(landscape===deviceLandscape.value&&direction===screenAngle.value)return;
+  deviceLandscape.value=landscape;screenAngle.value=direction;
+  syncCameraSize();resetFrames(frameState);resetPool();
+  if(active.value)engine?.event('orientation_selected',{orientation:'auto',layout:cameraLayout.value,
+    angle:direction,effective_angle:effectiveRotation.value,source:'device'});
 }
-function rotateFrame(){
-  if(preview.value)photoAngle.value=quarterTurn(photoAngle.value+90);
-  else {
-    angle.value=quarterTurn(effectiveRotation.value+90);
-    orientation.value='auto';
-  }
-  resetFrames(frameState);resetPool();updatePhotoRotation();
-  if(active.value)engine?.event('frame_rotation_changed',{angle:preview.value?photoAngle.value:angle.value,effective_angle:effectiveRotation.value});
-  if(preview.value&&originalPhoto&&active.value)engine?.event('preview_rotation_changed',{angle:photoAngle.value,effective_angle:effectiveRotation.value});
+function rotatePreview(){
+  if(!originalPhoto||!preview.value)return;
+  photoAngle.value=quarterTurn(photoAngle.value+90);
+  preview.value=photoImage(originalPhoto,photoAngle.value);
+  engine?.event('preview_rotation_changed',{angle:photoAngle.value,effective_angle:photoAngle.value});
 }
 function discardPhoto(){preview.value='';originalPhoto=null;photoMeta={};}
 const exclusionStatus=ref('active'),includeExcluded=ref(false),nTotal=ref(0),nExcluded=ref(0);
@@ -156,7 +146,7 @@ function tabKey(event:KeyboardEvent,index:number){
 const video=ref<HTMLVideoElement>(),preview=ref(''),runId=ref(''),trace=ref<Event[]>([]),version=ref(0);
 const result=ref<Task|null>(null),outcome=ref(''),history=ref<Run[]>([]),total=ref(0),offset=ref(0),detail=ref<Run|null>(null);
 const filterMode=ref(''),filterCase=ref(''),filterOutcome=ref(''),since=ref(''),until=ref('');
-let engine:Orchestrator|undefined,stream:MediaStream|undefined,controls:IScannerControls|undefined;
+let engine:Orchestrator|undefined,stream:MediaStream|undefined,cancelBarcode:(()=>void)|undefined;
 let frameTimer:ReturnType<typeof setInterval>|undefined,flushTimer:ReturnType<typeof setInterval>|undefined;
 let frameState:FrameState={previous:null,lastSent:null},outbox:Event[]=[],flushing=false,pendingFinish:Finish|undefined;
 const orphanedPending=ref(false);
@@ -244,7 +234,7 @@ async function flush(){
   }finally{flushing=false;}
 }
 function emit(e:Event){trace.value.push(e);outbox.push(e);stash();}
-function stopBarcode(){controls?.stop();controls=undefined;}
+function stopBarcode(){cancelBarcode?.();cancelBarcode=undefined;}
 function stopCamera(){
   session=undefined;zoomRange.value=undefined;focusOn.value=false;lensName.value='';notice.value='';
   if(video.value)video.value.srcObject=null;
@@ -361,7 +351,7 @@ async function start(){
     try{
       await write('/runs',{id:runId.value,case_id:selectedCase.value,mode:mode.value,config:config.value,
         environment:{user_agent:navigator.userAgent,device_label:device.value,started_at_utc:new Date().toISOString(),zxing_browser_version:'0.2.1',
-          initial_orientation:orientation.value,initial_layout:cameraLayout.value,initial_frame_rotation:angle.value,
+          initial_orientation:'auto',initial_layout:cameraLayout.value,initial_frame_rotation:0,
           label_layout:runLayout.value,layout_confirmed_before_run:true,capture_policy:'best_of_three_v2'}});
     }catch(e){void cameraPromise.then(r=>r.cam?.media.getTracks().forEach(t=>t.stop()));throw e;}
     if(token!==generation||destroyed){acquired?.getTracks().forEach(t=>t.stop());return;}
@@ -376,23 +366,24 @@ async function start(){
     await connectCamera(ready.cam);
     if(token!==generation||destroyed||engine.done||!video.value)return;
     engine.ready();
+    engine.event('frame_rotation_changed',{angle:effectiveRotation.value,effective_angle:effectiveRotation.value});
     const settings=ready.cam.track.getSettings();
     engine.event('camera_settings',{width:settings.width,height:settings.height,frame_rate:settings.frameRate,
       facing_mode:settings.facingMode,continuous_focus:focusOn.value,zoom:zoom.value,manual_lens:!!lens.value,band:band.value});
-    const hints=new Map();hints.set(DecodeHintType.POSSIBLE_FORMATS,[BarcodeFormat.EAN_13,BarcodeFormat.EAN_8,BarcodeFormat.UPC_A,BarcodeFormat.UPC_E]);
-    const reader=new BrowserMultiFormatReader(hints,{delayBetweenScanAttempts:200,delayBetweenScanSuccess:500});
-    controls=await reader.decodeFromVideoElement(video.value,(decoded,_error,ctrl)=>{
-      if(engine?.done||token!==generation){ctrl.stop();return;}
-      if(decoded){engine?.detected(decoded.getText());ctrl.stop();}
-    });
-    if(engine.done||destroyed||token!==generation){stopBarcode();return;}
-    if(engine.barcodeState!=='running')stopBarcode();
+    const run=engine;
+    if(run.barcodeState==='running'){
+      cancelBarcode=scanBarcode(video.value,code=>run.detected(code),()=>{
+        notice.value='Ошибка считывания штрихкода';
+        run.barcodeFailed();
+      });
+    }
     frameTimer=setInterval(()=>{
       canConfirm.value=!!engine?.canCapture();
       if(!engine||engine.done||!isVideo.value||!video.value){resetPool();return;}
       if(!engine.canCapture()){resetPool();return;}
       if(!poolStarted)poolStarted=performance.now();
       engine.event('frame_considered');
+      syncCameraSize();
       const frame=capture(video.value,frameState,true,effectiveRotation.value,observeFrame,band.value);
       if(frame)framePool.push(frame);
       if(framePool.length>=3||performance.now()-poolStarted>=750){
@@ -416,6 +407,7 @@ async function start(){
 }
 function takePhoto(){
   if(!engine||!video.value)return;
+  syncCameraSize();
   const frame=capture(video.value,frameState,false,effectiveRotation.value,observeFrame,band.value);
   if(frame){
     engine.selectPhoto();canConfirm.value=engine.canCapture();photoAngle.value=effectiveRotation.value;
@@ -484,6 +476,8 @@ function visibility(){if(engine&&!engine.done)engine.event('visibility_changed',
 onMounted(async()=>{
   try{lens.value=sessionStorage.getItem("lab-camera")||"";}catch{/* Private browsing */}
   deviceRotated();window.addEventListener('resize',deviceRotated);
+  window.screen.orientation?.addEventListener?.('change',deviceRotated);
+  window.addEventListener('orientationchange',deviceRotated);
   document.addEventListener('visibilitychange',visibility);
   try{
     authorized.value=!!(await refreshSession()).admin;
@@ -520,7 +514,9 @@ onMounted(async()=>{
 });
 onBeforeUnmount(()=>{
   clearTimeout(noticeTimer);
-  window.removeEventListener('resize',deviceRotated);originalPhoto=null;
+  window.removeEventListener('resize',deviceRotated);
+  window.screen.orientation?.removeEventListener?.('change',deviceRotated);
+  window.removeEventListener('orientationchange',deviceRotated);originalPhoto=null;
   document.removeEventListener('visibilitychange',visibility);
   destroyed=true;generation++;if(engine&&!engine.done)engine.finish('cancelled');stopCamera();
   if(flushTimer)clearInterval(flushTimer);
@@ -605,7 +601,7 @@ onBeforeUnmount(()=>{
         <option v-for="(d,i) in lenses" :key="d.deviceId" :value="d.deviceId">{{d.label||'Камера '+(i+1)}}</option>
       </select>
     </label>
-    <p class="small">Если текст размыт, проверьте объектив до запуска. Поверните телефон для широких этикеток. При заблокированной ориентации используйте ↻.</p>
+    <p class="small">Если текст размыт, проверьте объектив до запуска. Для широких этикеток включите автоповорот экрана и поверните телефон.</p>
     <p v-if="band" class="small">В OCR попадёт только центральная полоса. Штрихкод ищем по всему кадру.</p>
     <div class="launch">
       <button class="secondary" :disabled="busy||active" @click="checkCamera"><SwitchCamera :size="18"/> Проверить камеру</button>
@@ -618,9 +614,11 @@ onBeforeUnmount(()=>{
           <strong>{{ checking?'Проверка камеры':preview?'Проверьте состав':!state?.camera?'Открываем камеру…':
             state.ocrState==='running'?'Распознаём состав…':state.photoHint?'Снимите состав':state.ocrAllowed?'Наведите на состав':
             state.barcodeState==='detected'?'Проверяем штрихкод…':'Покажите штрихкод' }}</strong>
-          <small v-if="lensName">{{cameraSize.width}} × {{cameraSize.height}} · {{focusOn?'Автофокус':'Фокус устройства'}}</small>
+          <small v-if="active&&state?.camera&&!preview">Штрихкод · {{statuses[state.barcodeState]}}</small>
+          <small v-else-if="lensName">{{cameraSize.width}} × {{cameraSize.height}} · {{focusOn?'Автофокус':'Фокус устройства'}}</small>
         </div>
-        <button :aria-label="preview?'Повернуть превью на 90°':'Повернуть кадр на 90°'" @click="rotateFrame"><RotateCw/></button>
+        <button v-if="preview" aria-label="Повернуть превью на 90°" @click="rotatePreview"><RotateCw/></button>
+        <span v-else class="cam-spacer" aria-hidden="true"></span>
       </div>
       <div class="finder" :style="frameStyle">
         <div class="lens" :style="{opacity:preview?0:1}">
@@ -630,9 +628,6 @@ onBeforeUnmount(()=>{
         <img v-if="preview" class="photo-preview" :src="preview" alt="Подтверждение фотографии состава">
       </div>
       <div class="tools" v-show="!preview">
-        <select v-model="orientation" aria-label="Ориентация области камеры" @change="orientationChanged()">
-          <option value="auto">Авто ↻</option><option value="portrait">Вертикаль</option><option value="landscape">Горизонталь</option>
-        </select>
         <button :aria-pressed="band" aria-label="Обрезать OCR до центральной полосы" @click="toggleBand"><ScanLine :size="18"/>{{band?'Полоса':'Весь кадр'}}</button>
         <label v-if="zoomRange" class="zoom">{{zoom.toFixed(1)}}×
           <input aria-label="Масштаб" type="range" :min="zoomRange.min" :max="Math.min(zoomRange.max,Math.max(4,zoomRange.min+1))" :step="zoomRange.step||0.1" :value="zoom" @change="changeZoom">
@@ -820,7 +815,7 @@ dialog.camera-frame{position:fixed;inset:0;margin:0;width:100%;height:100vh;heig
 .photo-preview{inset:0;width:100%;height:100%;object-fit:contain}
 .guide{position:absolute;inset:0;pointer-events:none;--line:linear-gradient(#8affd5 0 0);background:var(--line) left top,var(--line) right top,var(--line) left bottom,var(--line) right bottom,var(--line) left top,var(--line) right top,var(--line) left bottom,var(--line) right bottom;background-size:22px 3px,22px 3px,22px 3px,22px 3px,3px 22px,3px 22px,3px 22px,3px 22px;background-repeat:no-repeat}
 .band{inset:25% 0;box-shadow:0 0 0 120vmax #03130fb3;outline:1px solid #8affd5}
-.tools select{width:auto;max-width:34%}.tools button{white-space:nowrap;gap:4px}
+.cam-spacer{width:44px;flex-shrink:0}.tools button{white-space:nowrap;gap:4px}
 .zoom{display:flex;align-items:center;gap:5px;flex:1;max-width:180px}.zoom input{padding:0;accent-color:#70e1ba;height:30px}
 .camera-controls{grid-row:4;justify-content:space-evenly;min-height:72px}
 .camera-controls button:not(.shutter){flex:1;max-width:180px;min-height:50px}
@@ -833,7 +828,7 @@ dialog.camera-frame{position:fixed;inset:0;margin:0;width:100%;height:100vh;heig
   .finder{grid-area:2/1}.tools{grid-area:3/1}.camera-controls{grid-area:1/2/4/3;flex-direction:column}
   .camera-controls button:not(.shutter),.camera-controls select{width:100%;flex:none;max-height:65px}
 }
-@media(max-width:365px),(max-height:360px){.camera-frame[open]{gap:4px}.tools{gap:4px}.tools button,.tools select,.zoom{font-size:12px;padding:4px}.camera-controls button:not(.shutter){padding:6px;font-size:12px;gap:4px}}
+@media(max-width:365px),(max-height:360px){.camera-frame[open]{gap:4px}.tools{gap:4px}.tools button,.zoom{font-size:12px;padding:4px}.camera-controls button:not(.shutter){padding:6px;font-size:12px;gap:4px}}
 img{max-width:100%;object-fit:contain}summary{cursor:pointer;padding:10px 0}
 .error{color:#ae263a;background:#fff0f1;padding:12px;border-radius:10px}pre{white-space:pre-wrap;word-break:break-word;font-size:11px;max-height:400px;overflow:auto}
 .events{max-height:300px;overflow:auto;font-size:12px;line-height:1.8;padding-left:20px}
