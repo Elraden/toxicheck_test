@@ -8,9 +8,10 @@ export type FrameAssessment=FrameQuality&{accepted:boolean;reason:string|null};
 export type CapturedFrame={original:HTMLCanvasElement;image:string;fingerprint:number[];quality:FrameQuality};
 export function resetFrames(state:FrameState){state.previous=null;state.lastSent=null;state.geometry=undefined;}
 export function quarterTurn(angle:number){return ((angle%360)+360)%360;}
-export function previewRotation(width:number,height:number,layout:'portrait'|'landscape',manualAngle=0){
-  const base=width>0&&height>0&&width!==height&&((width>height)!==(layout==='landscape'))?90:0;
-  return quarterTurn(base+manualAngle);
+export function previewRotation(width:number,height:number,layout:'portrait'|'landscape',screenAngle=0){
+  // When the browser rotates the video itself, applying a second turn flips the label.
+  if(width<=0||height<=0||width===height||(width>height)===(layout==='landscape'))return 0;
+  return quarterTurn(screenAngle)===270?270:90;
 }
 export function rotatedSize(width:number,height:number,angle:number){
   const a=quarterTurn(angle);

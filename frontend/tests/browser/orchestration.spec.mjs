@@ -36,6 +36,9 @@ async function fixture(page,{video=false,missingRunId=null}={}){
    }
    else if(path.endsWith('/events')){state.events.push(...req.postDataJSON().events);body={saved:true};}
    else if(path.endsWith('/finish')){state.finish=req.postDataJSON();Object.assign(state.runs.at(-1),state.finish,{status:'finished'});body=state.runs.at(-1);}
+   else if(path.endsWith('/lookup')){
+     body={...req.postDataJSON(),kind:'lookup',status:'finished',sufficient:true,result:{ingredientsText:'вода'},metrics:{}};
+   }
    else if(path.endsWith('/ocr')){
      state.images.push(req.postDataJSON().image_base64);
      state.ocr={...req.postDataJSON(),kind:'ocr',status:'running',sufficient:false,metrics:{}};
@@ -155,7 +158,7 @@ test('photo preview exactly matches submitted bytes; orientation events retain t
  await expect(page.getByText('Получен пригодный состав',{exact:true})).toBeVisible();
  await expect.poll(()=>state.finish?.outcome).toBe('valid_ocr');
  expect(state.images).toEqual([rotated]);expect(state.runs).toHaveLength(1);
- expect(state.events.filter(e=>e.event_name==='preview_rotation_changed').map(e=>e.details.angle)).toEqual([90,180,270,0,90]);
+ expect(state.events.filter(e=>e.event_name==='preview_rotation_changed').map(e=>e.details.angle)).toEqual([180,270,0,90,180]);
  expect(state.runs[0].environment.initial_frame_rotation).toBe(0);
 });
 test('video rotation preserves stream, timer and in-flight request limits',async({page})=>{
@@ -179,11 +182,13 @@ test('video rotation preserves stream, timer and in-flight request limits',async
  await page.getByRole('button',{name:'Начать эксперимент',exact:true}).click();
  await expect.poll(()=>page.locator('video').evaluate(v=>v.readyState)).toBeGreaterThanOrEqual(2);
  const stream=await page.locator('video').evaluate(v=>({id:v.srcObject.id,track:v.srcObject.getVideoTracks()[0].id}));
- await page.getByRole('button',{name:/Повернуть кадр/}).click();
- await page.getByLabel('Ориентация области камеры',{exact:false}).selectOption('landscape');
+ await expect(page.getByLabel('Ориентация области камеры')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/Повернуть кадр/})).toHaveCount(0);
+ await page.setViewportSize({width:844,height:390});
  await expect.poll(()=>page.locator('video').evaluate(v=>v.getBoundingClientRect().width>v.getBoundingClientRect().height)).toBe(true);
  await expect.poll(()=>state.images.length,{timeout:15000}).toBe(1);
- await page.getByRole('button',{name:/Повернуть кадр/}).click();
+ await page.setViewportSize({width:390,height:844});
+ await expect.poll(()=>page.locator('video').evaluate(v=>v.getBoundingClientRect().width<v.getBoundingClientRect().height)).toBe(true);
  await page.waitForTimeout(2000);
  expect(state.images).toHaveLength(1);
  expect(await page.locator('video').evaluate(v=>({id:v.srcObject.id,track:v.srcObject.getVideoTracks()[0].id}))).toEqual(stream);
@@ -192,7 +197,7 @@ test('video rotation preserves stream, timer and in-flight request limits',async
  await expect.poll(()=>state.finish?.outcome).toBe('cancelled');
  expect(state.events.filter(e=>e.event_name==='run_started')).toHaveLength(1);
  expect(state.events.some(e=>e.event_name==='orientation_selected')).toBe(true);
- expect(state.events.filter(e=>e.event_name==='frame_rotation_changed').map(e=>e.details.angle)).toEqual([90,90]); // explicit landscape reset the previous turn
+ expect(state.events.filter(e=>e.event_name==='orientation_selected').map(e=>e.details.layout)).toEqual(['landscape','portrait']);
 });
 test('tabs, mobile widths, exclusion confirmation, filters and restoration',async({page},testInfo)=>{
  const state=await fixture(page);
@@ -269,7 +274,7 @@ test('camera fits narrow and landscape phones, crops OCR and freezes the shot',a
  await panel.getByRole('button',{name:/Обрезать OCR/}).click();
  for(const [width,height] of [[320,568],[844,390],[568,320]]){
    await page.setViewportSize({width,height});
-   for(const el of [shoot,panel.locator('video'),panel.getByRole('button',{name:/Повернуть кадр/})]){
+   for(const el of [shoot,panel.locator('video'),panel.getByRole('button',{name:'Остановить запуск'})]){
      await expect(el).toBeInViewport({ratio:0.99});
    }
    await expect.poll(()=>panel.locator('video').evaluate(v=>Math.abs(v.clientWidth/v.clientHeight-v.videoWidth/v.videoHeight))).toBeLessThan(.025);
@@ -314,3 +319,39 @@ test('preflight selects main camera, manual choice survives, tracks stop',async(
  await page.getByRole('button',{name:'Остановить запуск'}).click();
  expect(await page.evaluate(()=>window.tracks.map(({id,track})=>[id,track.readyState]))).toEqual([['1','ended'],['0','ended'],['0','ended']]);
 });
+
+// EAN-13 4006381333931, leading 4 selects LGLLGG parity.
+const source = [0,0,6,3,8,1,3,3,3,9,3,1];
+for(const scenario of ['normal','sideways','resize']){
+ test('real EAN-13 decoding: '+scenario,async({page})=>{
+ await page.addInitScript(({scenario,source})=>{
+  navigator.mediaDevices.getUserMedia=async()=>{
+    const c=document.createElement('canvas'),ctx=c.getContext('2d');
+    c.width=scenario==='resize'?720:1280;c.height=scenario==='resize'?1280:720;
+    const L=['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'];
+    const bits='101'+source.map((d,i)=>{
+      const inv=L[d].replace(/[01]/g,v=>v==='1'?'0':'1');
+      return (i===6?'01010':'')+(i>=6?inv:'LGLLGG'[i]==='G'?[...inv].reverse().join(''):L[d]);
+    }).join('')+'101';
+    const start=performance.now();
+    const draw=()=>{
+      const elapsed=performance.now()-start;
+      if(scenario==='resize'&&elapsed>900&&c.width===720){c.width=1280;c.height=720;}
+      ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);
+      if(elapsed<900)return;
+      ctx.save();ctx.translate(scenario==='resize'?970:640,360);
+      if(scenario==='sideways')ctx.rotate(Math.PI/2);
+      ctx.fillStyle='black';[...bits].forEach((v,i)=>{if(v==='1')ctx.fillRect(i*4-190,-85,4,170)});
+      ctx.restore();
+    };draw();setInterval(draw,100);return c.captureStream(10);
+  };
+ },{scenario,source});
+ const state=await fixture(page);
+ await configure(page,'photo_sequential');
+ await page.getByRole('button',{name:'Начать эксперимент'}).click();
+ await expect.poll(()=>page.locator('video').evaluate(v=>v.readyState)).toBeGreaterThanOrEqual(2);
+ await expect.poll(()=>state.finish?.outcome,{timeout:5000}).toBe('valid_barcode');
+ expect(state.events.filter(e=>e.event_name==='barcode_detected').map(e=>e.details.code)).toEqual(['4006381333931']);
+ expect(state.images).toHaveLength(0);
+ });
+}
