@@ -48,6 +48,8 @@ jobs:
         env:
           TOXICHECK_BOOTSTRAP_TEST: '1'
         run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-rus fonts-dejavu-core
           python -m pip install -e '.[ocr,scraping]'
           python -m unittest discover -s tests -p 'test_*.py'
       - name: Frontend tests and type check

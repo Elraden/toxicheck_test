@@ -15,10 +15,10 @@ from app.services.ocr_service import OcrService, _embedded_lock
 
 
 class OcrAdapterTests(unittest.IsolatedAsyncioTestCase):
-    async def test_adaptive_pipeline_preserves_single_unknown_word(self):
+    async def test_grayscale_pipeline_preserves_single_unknown_word(self):
         engine = MagicMock()
         engine.CONFIDENCE_RETAKE_THRESHOLD = 0.45
-        engine.adaptive_enhance.return_value = (object(), {"upscale_factor": 2})
+        engine.preprocess_for_ocr.return_value.shape = (100, 200)
         engine.run_ocr.return_value = ("Состав: фруктоза", 0.9)
         engine.extract_composition_block.return_value = "фруктоза"
         engine.extract_allergens_block.return_value = ""
@@ -26,13 +26,13 @@ class OcrAdapterTests(unittest.IsolatedAsyncioTestCase):
             result = await OcrService()._recognize_embedded("image", "native_camera")
         self.assertEqual(result.status, "success")
         self.assertEqual(result.composition_text, "фруктоза")
-        engine.adaptive_enhance.assert_called_once()
+        engine.preprocess_for_ocr.assert_called_once()
         engine.resize_if_needed.assert_not_called()
 
     async def test_low_confidence_returns_text_but_no_composition(self):
         engine = MagicMock()
         engine.CONFIDENCE_RETAKE_THRESHOLD = 0.45
-        engine.adaptive_enhance.return_value = (object(), {})
+        engine.preprocess_for_ocr.return_value.shape = (100, 200)
         engine.run_ocr.return_value = ("E216?", 0.2)
         with patch("app.services.ocr_service._load_embedded_ocr_module", return_value=engine):
             result = await OcrService()._recognize_embedded("image", "browser_camera")
@@ -143,15 +143,22 @@ class OcrEngineTests(unittest.TestCase):
         self.assertEqual(confidence, 0.855)
         self.assertEqual(ocr.call_args.kwargs["timeout"], 25)
 
-    def test_adaptive_output_size_is_bounded(self):
+    def test_grayscale_preserves_small_images_and_bounds_long_side(self):
         import numpy as np
-        from app.services import ocr_preprocessing as prep
+        from app.services.ocr_preprocessing import preprocess_for_ocr
 
-        image = np.zeros((500, 2000, 3), dtype=np.uint8)
-        with patch.object(prep, "estimate_median_word_height", return_value=5):
-            processed, metrics = prep.adaptive_enhance(image)
-        self.assertLessEqual(max(processed.shape), 3000)
-        self.assertEqual(metrics["upscale_factor"], 1.5)
+        gray = np.arange(100, dtype=np.uint8).reshape(10, 10)
+        np.testing.assert_array_equal(preprocess_for_ocr(gray), gray)
+        for shape, expected in [((500, 2500, 3), (400, 2000)), ((4000, 1, 3), (2000, 1))]:
+            self.assertEqual(preprocess_for_ocr(np.zeros(shape, dtype=np.uint8)).shape, expected)
+
+    def test_multiline_headings_and_nested_ingredient(self):
+        from app.services import ocr_engine as engine
+
+        raw = ("Перечень ингредиентов: молоко, соль (содержит E536).\n"
+               "Возможное присутствие орехов. Условия хранения: до 20 градусов.")
+        self.assertEqual(engine.extract_composition_block(raw), "молоко, соль (содержит E536)")
+        self.assertEqual(engine.extract_allergens_block(raw), "орехов")
 
     def test_image_decoding_rejects_non_image(self):
         from app.services import ocr_engine as engine

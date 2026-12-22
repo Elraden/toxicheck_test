@@ -227,7 +227,8 @@ class OcrService:
                 message="Embedded OCR could not decode image.",
             )
 
-        gray, metrics = embedded_ocr.adaptive_enhance(image)
+        gray = embedded_ocr.preprocess_for_ocr(image)
+        metrics = {"mode": "grayscale", "height": gray.shape[0], "width": gray.shape[1]}
         logger.info("OCR preprocessing request_id=%s source=%s metrics=%s", request_id, source, metrics)
         raw_text, confidence = embedded_ocr.run_ocr(gray)
 
