@@ -32,7 +32,7 @@ export function prepareFrameState(state:FrameState,width:number,height:number,an
   if(state.geometry!==geometry){resetFrames(state);state.geometry=geometry;}
 }
 export function photoImage(original:HTMLCanvasElement,angle:number){
-  return rotateCanvas(original,angle).toDataURL('image/jpeg',.9);
+  return rotateCanvas(original,angle).toDataURL('image/jpeg',.94);
 }
 function sharpness(gray:number[],width:number,height:number):number{
   // Variance of the discrete Laplacian: inexpensive relative focus score.
@@ -47,8 +47,15 @@ export function frameScore(q:FrameQuality):number{
   // For ranking nearby candidates, not an OCR confidence or an absolute threshold.
   return Math.log1p(q.sharpness)*2+q.contrast/10-Math.abs(q.brightness-128)/35-(q.movement??0)/15;
 }
+// Crop in source pixels before resampling. Rotation is applied after cropping.
+export function labelRegion(width:number,height:number,angle:number,band:boolean){
+  const sideways=quarterTurn(angle)%180!==0;
+  const w=band&&sideways?Math.round(width/2):width;
+  const h=band&&!sideways?Math.round(height/2):height;
+  return {x:Math.floor((width-w)/2),y:Math.floor((height-h)/2),w,h};
+}
 export function capture(video:HTMLVideoElement,state:FrameState,automatic:boolean,angle=0,
-  observe?:(quality:FrameAssessment)=>void):CapturedFrame|null{
+  observe?:(quality:FrameAssessment)=>void,band=false):CapturedFrame|null{
   const started=performance.now(),rotation=quarterTurn(angle);
   const missing=(reason:string)=>{
     observe?.({accepted:false,reason,mean:0,brightness:0,contrast:0,edge:0,sharpness:0,
@@ -59,10 +66,11 @@ export function capture(video:HTMLVideoElement,state:FrameState,automatic:boolea
     Math.min(video.videoWidth,video.videoHeight)<320)return missing('camera_not_ready');
   prepareFrameState(state,video.videoWidth,video.videoHeight,angle);
   const original=document.createElement('canvas');
-  const scale=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));
-  original.width=Math.round(video.videoWidth*scale);original.height=Math.round(video.videoHeight*scale);
+  const {x,y,w,h}=labelRegion(video.videoWidth,video.videoHeight,angle,band);
+  const scale=Math.min(1,2000/Math.max(w,h));
+  original.width=Math.round(w*scale);original.height=Math.round(h*scale);
   const ctx=original.getContext('2d');if(!ctx)return missing('canvas_unavailable');
-  ctx.drawImage(video,0,0,original.width,original.height);
+  ctx.drawImage(video,x,y,w,h,0,0,original.width,original.height);
   const canvas=rotateCanvas(original,angle);
   const sample=document.createElement('canvas');sample.width=64;sample.height=48;
   const sc=sample.getContext('2d',{willReadFrequently:true});if(!sc)return missing('canvas_unavailable');
@@ -78,13 +86,17 @@ export function capture(video:HTMLVideoElement,state:FrameState,automatic:boolea
   state.previous=gray;
   const reason=automatic?(mean<30?'too_dark':mean>235?'too_bright':
     edge<2?'low_edges':movement!==null&&movement>20?'moving':duplicate?'duplicate':null):null;
-  const base={mean,brightness:mean,contrast,edge,sharpness:sharpness(gray,64,48),
+  // Rank focus on a native-resolution centre patch, not a 64x48 thumbnail.
+  const pw=Math.min(320,canvas.width),ph=Math.min(160,canvas.height);
+  const patch=canvas.getContext('2d')!.getImageData((canvas.width-pw)>>1,(canvas.height-ph)>>1,pw,ph).data;
+  const detail=Array.from({length:pw*ph},(_,i)=>patch[i*4+1]!);
+  const base={mean,brightness:mean,contrast,edge,sharpness:sharpness(detail,pw,ph),
     movement,width:canvas.width,height:canvas.height,rotation};
   if(reason){
     observe?.({...base,capture_ms:performance.now()-started,accepted:false,reason});
     return null;
   }
-  const image=canvas.toDataURL('image/jpeg',.9);
+  const image=canvas.toDataURL('image/jpeg',.94);
   const quality={...base,capture_ms:performance.now()-started};
   observe?.({...quality,accepted:true,reason:null});
   return {original,image,fingerprint:gray,quality};
